@@ -83,6 +83,7 @@ from .models import (
     Role,
     ModelBusinessUnit,
     SamplingInspector,
+    SamplingSubmission,
     SamplingSubmitter,
 )
 from .logutil import log, LOG_FILE
@@ -110,6 +111,13 @@ app = FastAPI(title="ExcelToWeb", version="0.1.0")
 @app.on_event("startup")
 def startup_event():
     init_database()
+    from .db import SessionLocal
+
+    db = SessionLocal()
+    try:
+        _ensure_roles_seeded(db)
+    finally:
+        db.close()
     info = get_system_info()
     log(f"Excel-to-Web started — mode={info['mode']} name={info['system_name']}")
     log(f"日志文件: {LOG_FILE}")
@@ -226,8 +234,10 @@ class CrudPermissionsBody(BaseModel):
     update: bool = False
     delete: bool = False
     # 抽检三级登记的独立权限位；缺省时后端按 update 兜底
-    submit: Optional[bool] = None   # 送检登记
-    inspect: Optional[bool] = None  # 抽检登记
+    submit: Optional[bool] = None   # 送检登记（可改）
+    view_submit: Optional[bool] = None  # 只看送检登记
+    inspect: Optional[bool] = None  # 抽检登记（可改）
+    view_inspect: Optional[bool] = None  # 只看抽检登记
     handle: Optional[bool] = None   # 异常处理
     reclassify: Optional[bool] = None  # 不良描述跨大类移动
     dept: Optional[str] = None      # 送检数据范围（空 = 全部）
@@ -1080,6 +1090,16 @@ DEFAULT_ROLES = [
         },
     },
     {"name": "只读", "description": "仅查看", "permissions": {"read": True}},
+    {
+        "name": "外部门查看",
+        "description": "组立、采购、生管、品质：只看送检登记和抽检登记，不能新增或修改",
+        "permissions": {"read": True, "view_submit": True, "view_inspect": True},
+    },
+    {
+        "name": "组立",
+        "description": "组立同事：查看送检和抽检，并可处理异常",
+        "permissions": {"read": True, "view_submit": True, "view_inspect": True, "handle": True},
+    },
 ]
 
 
@@ -1098,10 +1118,26 @@ def _ensure_roles_seeded(db: Session) -> None:
             )
         db.commit()
         log(f"[roles] seeded {len(DEFAULT_ROLES)} roles")
+        _grant_assembly_handle(db)
         return
 
     # 旧库补齐缺失权限位（如 reclassify）；内置角色名匹配时用 DEFAULT_ROLES 默认值
     changed = False
+    existing_names = {role.name for role in db.query(Role).all()}
+    for item in DEFAULT_ROLES:
+        if item["name"] in existing_names:
+            continue
+        full = {key: bool(item["permissions"].get(key)) for key in PROJECT_PERMISSION_KEYS}
+        db.add(
+            Role(
+                name=item["name"],
+                description=item["description"],
+                permissions=full,
+                is_system=True,
+            )
+        )
+        changed = True
+        log(f"[roles] added system role {item['name']}")
     for role in db.query(Role).all():
         perms = dict(role.permissions or {})
         default_perms = defaults_by_name.get(role.name) or {}
@@ -1116,6 +1152,70 @@ def _ensure_roles_seeded(db: Session) -> None:
     if changed:
         db.commit()
         log("[roles] patched missing permission keys")
+    _grant_assembly_handle(db)
+
+
+def _grant_assembly_handle(db: Session) -> None:
+    """部门名称含「组立」的同事：没有授权则挂上，原「外部门查看」则加上异常处理。"""
+    role = db.query(Role).filter(Role.name == "组立").first()
+    if role is None:
+        return
+    dept_ids = [
+        row.id
+        for row in db.query(Department).filter(Department.active.is_(True), Department.name.like("%组立%")).all()
+    ]
+    if not dept_ids:
+        return
+    users = db.query(User).filter(User.department_id.in_(dept_ids), User.role != "super_admin").all()
+    if not users:
+        return
+    projects = db.query(Project).filter(Project.name.like("%抽检%")).all()
+    if not projects:
+        project_ids = [row[0] for row in db.query(SamplingSubmission.project_id).distinct().all()]
+        if project_ids:
+            projects = db.query(Project).filter(Project.id.in_(project_ids)).all()
+    if not projects:
+        return
+
+    full_perms = {key: bool((role.permissions or {}).get(key)) for key in PROJECT_PERMISSION_KEYS}
+    changed = False
+    for user in users:
+        for project in projects:
+            member = (
+                db.query(ProjectMember)
+                .filter(ProjectMember.project_id == project.id, ProjectMember.user_id == user.id)
+                .first()
+            )
+            if member and member.role_id:
+                current = db.query(Role).filter(Role.id == member.role_id).first()
+                # 只把「外部门查看」升成组立；检验员、品质、主管和手改过的角色不动
+                if current is None or current.name != "外部门查看":
+                    continue
+            elif member:
+                continue
+            dept_scope = ""
+            if member and isinstance(member.permissions, dict):
+                dept_scope = str(member.permissions.get("dept") or "")
+            perms = dict(full_perms)
+            perms["dept"] = dept_scope
+            if member is None:
+                db.add(
+                    ProjectMember(
+                        project_id=project.id,
+                        user_id=user.id,
+                        role="read",
+                        role_id=role.id,
+                        permissions=perms,
+                    )
+                )
+            else:
+                member.role = "read"
+                member.role_id = role.id
+                member.permissions = perms
+            changed = True
+    if changed:
+        db.commit()
+        log("[roles] granted 组立 exception handling")
 
 
 @app.get("/api/admin/roles")

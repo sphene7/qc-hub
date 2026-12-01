@@ -159,6 +159,12 @@ def _migrate_schema(engine):
             conn.commit()
             print("Added sampling_inspections.reviewer column.")
 
+        result = conn.execute(text("SHOW COLUMNS FROM sampling_inspections LIKE 'photos'"))
+        if not result.fetchone():
+            conn.execute(text("ALTER TABLE sampling_inspections ADD COLUMN photos MEDIUMTEXT NULL"))
+            conn.commit()
+            print("Added sampling_inspections.photos column.")
+
         result = conn.execute(text("SHOW COLUMNS FROM sampling_submissions LIKE 'work_order'"))
         if not result.fetchone():
             conn.execute(

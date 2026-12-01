@@ -5,8 +5,8 @@
         <h2>权限管理</h2>
         <p class="hint">
           在此给用户分配角色；<strong>巡检 / 客诉 / 抽检</strong>三个业务表会<strong>同时生效</strong>
-         （改一行即同步到该用户的另外两张表）。具体权限点请到
-          <strong>角色管理</strong>配置。抽检模块还可限定「课室」（留空=全部）。
+         （改一行即同步到该用户的另外两张表）。「外部门查看」只作用于抽检。具体权限点请到
+          <strong>角色管理</strong>配置。抽检模块还可限定「课室」（留空=全部，能看所有部门的送检单）。
           超级管理员与模块所有者默认全部权限。
         </p>
       </div>
@@ -89,7 +89,7 @@
                   v-if="isSampling(row) && row.hasGrant && !row.is_owner"
                   class="dept-select"
                   :value="row.permissions.dept || ''"
-                  :disabled="!row.permissions.submit || isSavingUser(row.user_id)"
+                  :disabled="!canSetSamplingDept(row) || isSavingUser(row.user_id)"
                   @change="setDept(row, $event.target.value)"
                 >
                   <option value="">全部</option>
@@ -209,6 +209,18 @@ function isSampling(row) {
   return row?.module_key === "sampling";
 }
 
+function isExternalViewRole(role) {
+  const p = role?.permissions || {};
+  const samplingBits = !!(p.view_submit || p.submit || p.view_inspect || p.inspect || p.handle);
+  const generalWrite = !!(p.create || p.update || p.delete);
+  return samplingBits && !generalWrite;
+}
+
+function canSetSamplingDept(row) {
+  const p = row?.permissions || {};
+  return !!(p.submit || p.view_submit || p.inspect || p.view_inspect);
+}
+
 function moduleLabel(key) {
   return MODULE_LABELS[key] || key || "";
 }
@@ -219,7 +231,8 @@ function rolesFor(row) {
   return roles.value.filter((r) => {
     const p = r.permissions || {};
     const samplingOnly =
-      !!(p.submit || p.inspect || p.handle) && !p.create && !p.update && !p.delete;
+      !!(p.submit || p.view_submit || p.inspect || p.view_inspect || p.handle) &&
+      !p.create && !p.update && !p.delete;
     return !samplingOnly;
   });
 }
@@ -232,7 +245,9 @@ function permChips(row) {
   if (p.create || p.update) chips.push("编辑");
   if (p.delete) chips.push("删除");
   if (isSampling(row)) {
+    if (p.view_submit && !p.submit) chips.push("查看送检");
     if (p.submit) chips.push("送检");
+    if (p.view_inspect && !p.inspect) chips.push("查看抽检");
     if (p.inspect) chips.push("抽检");
     if (p.handle) chips.push("异常");
     if (p.reclassify) chips.push("跨类移动");
@@ -251,7 +266,9 @@ function normalizeGrant(g) {
       update: !!p.update,
       delete: !!p.delete,
       submit: !!p.submit,
+      view_submit: !!p.view_submit,
       inspect: !!p.inspect,
+      view_inspect: !!p.view_inspect,
       handle: !!p.handle,
       reclassify: !!p.reclassify,
       dept: p.dept || "",
@@ -351,7 +368,9 @@ function sanitizeForModule(row, permissions) {
   const next = { ...permissions };
   if (!isSampling(row)) {
     next.submit = false;
+    next.view_submit = false;
     next.inspect = false;
+    next.view_inspect = false;
     next.handle = false;
     next.dept = "";
   }
@@ -375,7 +394,11 @@ async function applyRole(row, value) {
     const role = roles.value.find((r) => r.id === roleId);
     if (!role) throw new Error("角色不存在");
 
-    for (const t of targets) {
+    const targetsForRole = isExternalViewRole(role)
+      ? targets.filter((t) => isSampling(t))
+      : targets;
+
+    for (const t of targetsForRole) {
       const next = sanitizeForModule(t, {
         ...role.permissions,
         dept: isSampling(t) ? t.permissions.dept || "" : "",
@@ -386,7 +409,9 @@ async function applyRole(row, value) {
         !next.update &&
         !next.delete &&
         !next.submit &&
+        !next.view_submit &&
         !next.inspect &&
+        !next.view_inspect &&
         !next.handle
       ) {
         next.read = true;

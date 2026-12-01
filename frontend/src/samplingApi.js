@@ -96,7 +96,36 @@ export function defectCount(entry) {
   return entry?.异常总数 ?? (entry?.抽检 || []).reduce((n, c) => n + (c.不良组 || []).length, 0);
 }
 
-/** 当前登录人显示名（与后端 登记人 一致：full_name 优先）。 */
+const MAX_PHOTOS = 8;
+
+/** 抽检 NG 现场图：压到最长边 1280，避免整表请求被原图撑爆。 */
+export function compressImage(file, maxEdge = 1280, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxEdge / Math.max(img.width, img.height, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve({
+        name: file.name || "image.jpg",
+        src: canvas.toDataURL("image/jpeg", quality),
+      });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("读取图片失败"));
+    };
+    img.src = url;
+  });
+}
+
+export { MAX_PHOTOS };
+
 export function meName() {
   const user = getCurrentUser();
   return String(user?.full_name || user?.username || "").trim();

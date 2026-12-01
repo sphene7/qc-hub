@@ -30,6 +30,7 @@ from .models import (
     Project,
     ProjectMember,
     Role,
+    Department,
     SamplingDefect,
     SamplingException,
     SamplingInspection,
@@ -288,6 +289,7 @@ def _inspection_dict(c: SamplingInspection, sub: SamplingSubmission) -> dict[str
         "合格批率": _pct(c.batch_rate),
         "判定": c.verdict or "OK",
         "复判人": c.reviewer or "",
+        "图片": _load_photos(c.photos),
         "不良属性": DEFECT_SEP.join(d["不良属性"] for d in defects) or None,
         "不良位置": DEFECT_SEP.join(d["不良位置"] for d in defects) or None,
         "现象": DEFECT_SEP.join(d["现象"] for d in defects) or None,
@@ -399,6 +401,7 @@ def load_tree(item: dict[str, Any], db: Session, dept: str = "") -> list[dict[st
         query = query.filter(SamplingSubmission.department == dept)
     rows = query.order_by(SamplingSubmission.submit_date.desc(), SamplingSubmission.code.desc()).all()
 
+    backfill_ng_exceptions(db, rows)
     names = _user_names(db, rows)
     tree = []
     for s in rows:
@@ -868,6 +871,179 @@ def _verdict_is_ok(verdict: str | None) -> bool:
     return bool(v) and v.startswith("OK")
 
 
+_MAX_PHOTOS = 8
+_MAX_PHOTO_CHARS = 1_800_000
+
+
+def _load_photos(raw: Any) -> list[dict[str, str]]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    photos: list[dict[str, str]] = []
+    for item in data:
+        if isinstance(item, str):
+            src, name = item.strip(), "image"
+        elif isinstance(item, dict):
+            src = _text(item.get("src") or item.get("data"))
+            name = _text(item.get("name")) or "image"
+        else:
+            continue
+        if src.startswith("data:image/"):
+            photos.append({"name": name[:80], "src": src})
+    return photos
+
+
+def _photos_json(payload: dict[str, Any], *, verdict: str) -> str | None:
+    """NG 才保留现场图片；非 NG 清空。未传「图片」时返回空串表示沿用原值。"""
+    if not _verdict_is_ng(verdict):
+        return None
+    if "图片" not in payload:
+        return ""
+    raw = payload.get("图片")
+    if raw in (None, "", []):
+        return None
+    if not isinstance(raw, list):
+        raise ValueError("图片格式不正确")
+    if len(raw) > _MAX_PHOTOS:
+        raise ValueError(f"最多上传 {_MAX_PHOTOS} 张图片")
+    cleaned = _load_photos(raw)
+    if len(cleaned) != len([item for item in raw if item]):
+        raise ValueError("图片须为图片文件")
+    for item in cleaned:
+        if len(item["src"]) > _MAX_PHOTO_CHARS:
+            raise ValueError("单张图片过大，请压缩后重试")
+    return json.dumps(cleaned, ensure_ascii=False) if cleaned else None
+
+
+def _require_ng_photos(verdict: str, photos_json: str | None) -> None:
+    """NG 必须有现场图片，否则不能落成异常。"""
+    if _verdict_is_ng(verdict) and not _load_photos(photos_json):
+        raise ValueError("判定为 NG 必须上传至少一张现场图片，否则不能提交异常")
+
+
+def _exception_is_manual(record: SamplingException) -> bool:
+    return any(
+        [
+            _text(record.oa_no),
+            _text(record.qc_company),
+            _text(record.temp_action),
+            _text(record.root_cause),
+            _text(record.perm_action),
+            _text(record.verify),
+            record.close_date,
+        ]
+    )
+
+
+class _OrgCache:
+    def __init__(self, db: Session):
+        rows = db.query(Department).all()
+        self.by_name = {_text(row.name): row for row in rows if _text(row.name)}
+        self.by_id = {row.id: row for row in rows}
+        self.quality = next(
+            (row for row in rows if "品质" in _text(row.name) and _text(row.leader)),
+            None,
+        )
+
+
+def _responsibility_defaults(sub: SamplingSubmission, org: _OrgCache) -> dict[str, str]:
+    """按送检单和部门负责人带出异常处理里的责任字段。"""
+    dept_name = _text(sub.department)
+    dept = org.by_name.get(dept_name)
+    parent = org.by_id.get(dept.parent_id) if dept and dept.parent_id else None
+    room_owner = _text(sub.room_owner) or (_text(dept.leader) if dept else "")
+    dept_leader = _text(dept.leader) if dept else ""
+    parent_leader = _text(parent.leader) if parent else ""
+    # 责任人优先用送检员；没有送检员时才用部门负责人，且不和课室负责人写成同一个人
+    owner = _text(sub.submitter)
+    if not owner and dept_leader and dept_leader != room_owner:
+        owner = dept_leader
+    section_level = parent_leader or (dept_leader if dept_leader and dept_leader != room_owner else "")
+    quality = _text(org.quality.leader) if org.quality else ""
+    return {
+        "责任单位": dept_name,
+        "责任人": owner,
+        "确认者": _text(sub.confirmer),
+        "课室负责人": room_owner,
+        "责任课级负责人": section_level,
+        "品质工程师": quality,
+    }
+
+
+_EXCEPTION_DEFAULT_ATTRS = (
+    ("owner_dept", "责任单位"),
+    ("owner", "责任人"),
+    ("confirmer", "确认者"),
+    ("room_owner", "课室负责人"),
+    ("dept_head", "责任课级负责人"),
+    ("quality_engineer", "品质工程师"),
+)
+
+
+def _ensure_exception_defaults(
+    db: Session,
+    inspection: SamplingInspection,
+    sub: SamplingSubmission,
+    org: _OrgCache,
+) -> bool:
+    """NG 抽检补一条异常，责任字段只填空白，不覆盖已经手改的值。"""
+    defaults = _responsibility_defaults(sub, org)
+    record = inspection.exception
+    created = False
+    if record is None:
+        record = SamplingException(
+            inspection_id=inspection.id,
+            created_by=inspection.created_by,
+            created_at=_now(),
+        )
+        db.add(record)
+        inspection.exception = record
+        created = True
+    changed = created
+    for attr, key in _EXCEPTION_DEFAULT_ATTRS:
+        incoming = _text(defaults.get(key))
+        if not incoming or _text(getattr(record, attr)):
+            continue
+        setattr(record, attr, incoming)
+        changed = True
+    if changed:
+        record.updated_at = _now()
+    return changed
+
+
+def _sync_ng_exception(db: Session, inspection: SamplingInspection, sub: SamplingSubmission) -> None:
+    if not _verdict_is_ng(inspection.verdict):
+        record = inspection.exception
+        if record is not None and not _exception_is_manual(record):
+            inspection.exception = None
+        return
+    _ensure_exception_defaults(db, inspection, sub, _OrgCache(db))
+
+
+def backfill_ng_exceptions(db: Session, rows: list[SamplingSubmission]) -> None:
+    """历史 NG 抽检补上自动异常，列表里就能看到责任字段。"""
+    pending = [
+        (sub, insp)
+        for sub in rows
+        for insp in list(sub.inspections or [])
+        if _verdict_is_ng(insp.verdict)
+    ]
+    if not pending:
+        return
+    org = _OrgCache(db)
+    dirty = False
+    for sub, insp in pending:
+        if _ensure_exception_defaults(db, insp, sub, org):
+            dirty = True
+    if dirty:
+        db.commit()
+
+
 def _inspector_overlap(existing: str, incoming: str) -> str | None:
     """若两边检验员名单有交集，返回冲突姓名。"""
     left = set(_split_parts(existing))
@@ -897,6 +1073,7 @@ def add_inspection(wid, item, sid, payload, user_id, db, user_label: str = "") -
     defects, total = _apply_inspection(payload.get("defects") or payload.get("不良组") or [])
     appearance = _int(payload.get("外观抽检数量")) or 0
     count = len(defects)
+    verdict = _resolve_verdict(payload, count)
     inspection = SamplingInspection(
         submission_id=sub.id,
         code=_next_inspection_code(db, sub.code),
@@ -905,16 +1082,19 @@ def add_inspection(wid, item, sid, payload, user_id, db, user_label: str = "") -
         function_qty=_int(payload.get("机能抽检数量")),
         defect_qty=total if count else None,
         defect_rate=f"{total / appearance:.6f}" if (count and appearance) else "0",
-        verdict=_resolve_verdict(payload, count),
+        verdict=verdict,
         reviewer=_text(payload.get("复判人")),
+        photos=_photos_json(payload, verdict=verdict) or None,
         version=1,
         created_by=user_id,
         created_at=_now(),
         updated_at=_now(),
         defects=defects,
     )
+    _require_ng_photos(verdict, inspection.photos)
     sub.inspections.append(inspection)
     db.flush()
+    _sync_ng_exception(db, inspection, sub)
     _sync_completion(sub)
     _audit(db, user_id, "sampling_inspection", inspection.code, "create", {"inspection": inspection.code})
     db.commit()
@@ -952,17 +1132,25 @@ def update_inspection(wid, item, iid, payload, user_id, db, user_label: str = ""
     defects, total = _apply_inspection(payload.get("defects") or payload.get("不良组") or [])
     appearance = _int(payload.get("外观抽检数量")) or 0
     count = len(defects)
+    verdict = _resolve_verdict(payload, count)
     inspection.inspector = inspector
     inspection.appearance_qty = _int(payload.get("外观抽检数量"))
     inspection.function_qty = _int(payload.get("机能抽检数量"))
     inspection.defect_qty = total if count else None
     inspection.defect_rate = f"{total / appearance:.6f}" if (count and appearance) else "0"
-    inspection.verdict = _resolve_verdict(payload, count)
+    inspection.verdict = verdict
     inspection.reviewer = _text(payload.get("复判人"))
+    photos = _photos_json(payload, verdict=verdict)
+    if photos != "":
+        inspection.photos = photos
+    elif not _verdict_is_ng(verdict):
+        inspection.photos = None
+    _require_ng_photos(verdict, inspection.photos)
     inspection.version = int(inspection.version or 1) + 1
     inspection.updated_at = _now()
     inspection.defects = defects
     db.flush()
+    _sync_ng_exception(db, inspection, sub)
     _sync_completion(sub)
     _audit(db, user_id, "sampling_inspection", inspection.code, "update", {"inspection": inspection.code})
     db.commit()
@@ -1000,6 +1188,8 @@ def upsert_exception(wid, item, iid, payload, user_id, db, user_label: str = "")
     inspection = _get_inspection(db, project, iid)
     if inspection is None:
         raise ValueError("抽检记录不存在")
+    if _verdict_is_ng(inspection.verdict) and not _load_photos(inspection.photos):
+        raise ValueError("判定为 NG 必须先在抽检登记上传现场图片，否则不能提交异常")
 
     close_date = _date(payload.get("结案日期"))
     start = inspection.submission.submit_date

@@ -2,6 +2,7 @@
 Database models for Excel-to-Web system with authentication and project management.
 """
 from sqlalchemy import Column, Computed, Integer, String, Text, DateTime, Date, ForeignKey, Index, JSON, Boolean
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -56,7 +57,7 @@ class ProjectMember(Base):
     user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
     role = Column(String(20), default='read', nullable=False)  # 'admin', 'entry', 'read'
     role_id = Column(Integer, ForeignKey('roles.id'), nullable=True, index=True)
-    permissions = Column(JSON, nullable=True)  # {create, read, update, delete, submit, inspect, handle, dept}
+    permissions = Column(JSON, nullable=True)  # {create, read, update, delete, submit, view_submit, inspect, view_inspect, handle, dept}
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     
     # Relationships
@@ -175,6 +176,7 @@ class SamplingInspection(Base):
     batch_rate = Column(String(20), nullable=True)
     verdict = Column(String(20), nullable=True)
     reviewer = Column(String(50), nullable=True)  # 复判人
+    photos = Column(MEDIUMTEXT, nullable=True)  # 判定 NG 时的现场图片 JSON [{name, src}]
     version = Column(Integer, nullable=False, default=1)
     created_by = Column(Integer, ForeignKey('users.id'), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

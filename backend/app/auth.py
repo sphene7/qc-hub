@@ -80,18 +80,22 @@ def create_user(db: Session, username: str, password: str, email: str = None,
 
 # 权限位：
 #   create/update/delete —— 通用增删改（巡检、客诉等模块共用）
-#   submit     —— 送检登记（新增/修改送检单）
-#   inspect    —— 抽检登记（新增/修改抽检记录）
-#   handle     —— 异常登记（OA单号、责任、对策、结案）
-#   reclassify —— 类别管理：把不良描述改到其他大类（跨类移动）
-#   dept       —— 非布尔：送检数据范围（空 = 全部；填了课室 = 只看本课室）
+#   submit      —— 送检登记（新增/修改送检单，同时可看）
+#   view_submit —— 只看送检登记，不能新增或修改
+#   inspect     —— 抽检登记（新增/修改抽检记录，同时可看）
+#   view_inspect—— 只看抽检登记，不能新增或修改
+#   handle      —— 异常登记（OA单号、责任、对策、结案）
+#   reclassify  —— 类别管理：把不良描述改到其他大类（跨类移动）
+#   dept        —— 非布尔：送检数据范围（空 = 全部；填了课室 = 只看本课室）
 PROJECT_PERMISSION_KEYS = (
     "create",
     "read",
     "update",
     "delete",
     "submit",
+    "view_submit",
     "inspect",
+    "view_inspect",
     "handle",
     "reclassify",
 )
@@ -123,9 +127,13 @@ def normalize_crud_permissions(
         base["inspect"] = bool(base.get("update"))
     if "handle" not in provided:
         base["handle"] = bool(base.get("update"))
-    # 跨类移动：旧数据缺省关闭，不按 update 推断
+    # 跨类移动、只看登记：旧数据缺省关闭，不按 update / 登记权推断
     if "reclassify" not in provided:
         base["reclassify"] = False
+    if "view_submit" not in provided:
+        base["view_submit"] = False
+    if "view_inspect" not in provided:
+        base["view_inspect"] = False
     if not base["read"]:
         for key in PROJECT_PERMISSION_KEYS:
             if key != "read":
@@ -418,10 +426,14 @@ def set_user_project_permissions(
         perms["inspect"] = bool(perms["update"])
     if raw.get("handle") is None:
         perms["handle"] = bool(perms["update"])
-    # 跨类移动：未传则保持 False（不按 update 推断）
+    # 跨类移动、只看登记：未传则保持 False（不按 update / 登记权推断）
     if raw.get("reclassify") is None:
         perms["reclassify"] = False
-    # 任一登记权限都视为可写（巡检/客诉仍走 create/update）
+    if raw.get("view_submit") is None:
+        perms["view_submit"] = False
+    if raw.get("view_inspect") is None:
+        perms["view_inspect"] = False
+    # 登记/异常才视为可写。只看送检、只看抽检不打开新增和修改。
     if perms["submit"] or perms["inspect"] or perms["handle"]:
         perms["create"] = True
         perms["update"] = True

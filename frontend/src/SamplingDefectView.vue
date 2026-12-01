@@ -80,6 +80,7 @@
               <th>检验员</th>
               <th>判定</th>
               <th class="num">不良数量</th>
+              <th>不良图片</th>
               <th>OA单号</th>
               <th>责任单位</th>
               <th>结案日期</th>
@@ -87,9 +88,9 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading"><td colspan="13"><div class="smp-empty">加载中…</div></td></tr>
+            <tr v-if="loading"><td colspan="14"><div class="smp-empty">加载中…</div></td></tr>
             <tr v-else-if="!filtered.length">
-              <td colspan="13">
+              <td colspan="14">
                 <div class="smp-empty">
                   <span class="smp-empty-icon">✅</span>
                   没有符合条件的记录
@@ -127,6 +128,9 @@
                   </span>
                 </td>
                 <td class="num">{{ c.不良数量 ?? "-" }}</td>
+                <td class="photos">
+                  <PhotoStrip :images="c.图片" />
+                </td>
                 <td>{{ c.异常处理?.OA单号 || "-" }}</td>
                 <td>{{ c.异常处理?.责任单位 || "-" }}</td>
                 <td>{{ c.异常处理?.结案日期 || "-" }}</td>
@@ -164,6 +168,13 @@
               </div>
             </div>
             <p v-else class="smp-hint">这次抽检没有不良记录</p>
+            <div v-if="form.图片.length" class="defect-photos">
+              <p class="smp-hint">抽检登记上传的图片，鼠标悬停可放大</p>
+              <PhotoStrip :images="form.图片" size="md" />
+            </div>
+            <p v-else-if="isNg(form.judge)" class="smp-modal-error">
+              判定为 NG 必须先在抽检登记上传现场图片，否则不能提交异常。
+            </p>
             <div class="smp-chips" style="margin-top: 10px">
               <span>判定<strong :class="isNg(form.judge) ? 'bad' : 'ok'">{{ form.judge || '-' }}</strong></span>
               <span>不良数量<strong>{{ form.qty || 0 }}</strong></span>
@@ -172,6 +183,9 @@
 
           <div class="smp-section">
             <p class="smp-section-title">责任与结案</p>
+            <p class="smp-hint">
+              责任单位、责任人、确认者、课室负责人、责任课级负责人、品质工程师在判定 NG 时自动带出，可以改。
+            </p>
             <div class="smp-grid">
               <label class="smp-field">
                 <span>OA单号</span>
@@ -183,31 +197,31 @@
               </label>
               <label class="smp-field">
                 <span>责任单位</span>
-                <ComboField v-model="form.责任单位" :options="options.送检单位 || []" placeholder="选择或输入" />
+                <ComboField v-model="form.责任单位" :options="options.送检单位 || []" placeholder="自动带出，可改" />
               </label>
               <label class="smp-field">
                 <span>责任人</span>
-                <input v-model="form.责任人" />
+                <input v-model="form.责任人" placeholder="自动带出，可改" />
               </label>
               <label class="smp-field">
                 <span>确认者</span>
-                <ComboField v-model="form.确认者" :options="options.确认者 || []" placeholder="选择或输入" />
+                <ComboField v-model="form.确认者" :options="options.确认者 || []" placeholder="自动带出，可改" />
               </label>
               <label class="smp-field">
                 <span>课室负责人</span>
                 <ComboField
                   v-model="form.课室负责人"
                   :options="options.课室负责人 || []"
-                  placeholder="选择或输入"
+                  placeholder="自动带出，可改"
                 />
               </label>
               <label class="smp-field">
                 <span>责任课级负责人</span>
-                <input v-model="form.责任课级负责人" />
+                <input v-model="form.责任课级负责人" placeholder="自动带出，可改" />
               </label>
               <label class="smp-field">
                 <span>品质工程师</span>
-                <input v-model="form.品质工程师" />
+                <input v-model="form.品质工程师" placeholder="自动带出，可改" />
               </label>
               <label class="smp-field">
                 <span>结案日期</span>
@@ -257,6 +271,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ComboField from "./ComboField.vue";
+import PhotoStrip from "./PhotoStrip.vue";
 import RichTextField from "./RichTextField.vue";
 import {
   deleteException,
@@ -307,12 +322,18 @@ const exporting = ref(false);
 
 const rows = computed(() => flattenInspections(entries.value));
 const isNg = (judge) => String(judge || "").toUpperCase().startsWith("NG");
+function hasHandling(ex) {
+  if (!ex) return false;
+  return [ex.OA单号, ex.指定质控公司, ex.临时对策, ex.根因分析, ex.永久对策, ex.改善后确认, ex.结案日期]
+    .some((value) => String(plainText(value) || "").trim());
+}
 const statusOf = (c) => {
-  if (!c.异常处理) return { key: "open", label: "未处理", cls: "smp-badge-muted" };
-  if (c.异常处理.结案日期) return { key: "closed", label: "已结案", cls: "smp-badge-ok" };
-  return { key: "doing", label: "处理中", cls: "smp-badge-warn" };
+  const ex = c.异常处理;
+  if (ex?.结案日期) return { key: "closed", label: "已结案", cls: "smp-badge-ok" };
+  if (hasHandling(ex)) return { key: "doing", label: "处理中", cls: "smp-badge-warn" };
+  return { key: "open", label: "未处理", cls: "smp-badge-muted" };
 };
-const openCount = computed(() => rows.value.filter((c) => isNg(c.判定) && !c.异常处理).length);
+const openCount = computed(() => rows.value.filter((c) => isNg(c.判定) && statusOf(c).key === "open").length);
 const doingCount = computed(() => rows.value.filter((c) => statusOf(c).key === "doing").length);
 const closedCount = computed(() => rows.value.filter((c) => statusOf(c).key === "closed").length);
 
@@ -423,6 +444,7 @@ function blankForm() {
     inspector: "",
     judge: "",
     qty: "",
+    图片: [],
     OA单号: "",
     指定质控公司: "",
     责任单位: "",
@@ -473,6 +495,7 @@ function openEdit(c) {
     inspector: c.检验员,
     judge: c.判定,
     qty: c.不良数量,
+    图片: Array.isArray(c.图片) ? c.图片 : [],
     OA单号: ex.OA单号 || "",
     指定质控公司: ex.指定质控公司 || "",
     责任单位: ex.责任单位 || "",
@@ -502,10 +525,17 @@ function resetFilters() {
   preset.value = "";
 }
 
+const ngMissingPhotos = computed(
+  () => isNg(form.value.judge) && !(form.value.图片 || []).some((img) => img && img.src),
+);
+
 async function save() {
   saving.value = true;
   modal.value.error = "";
   try {
+    if (ngMissingPhotos.value) {
+      throw new Error("判定为 NG 必须先在抽检登记上传现场图片，否则不能提交异常");
+    }
     const payload = {
       OA单号: form.value.OA单号,
       指定质控公司: form.value.指定质控公司,

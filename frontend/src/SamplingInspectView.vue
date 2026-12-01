@@ -309,6 +309,32 @@
                 />
               </label>
             </div>
+
+            <div
+              v-if="isNg(block.判定)"
+              class="smp-photos"
+              @paste="onPastePhotos(bi, $event)"
+            >
+              <div class="smp-defect-head">
+                <span>不良图片<span class="smp-required">*</span></span>
+                <button type="button" class="smp-link" @click="pickPhotos(bi)">+ 上传图片</button>
+              </div>
+              <p class="smp-hint">判定为不良必须上传至少一张现场图片，否则不能保存、也不能提交异常。</p>
+              <input
+                :ref="(el) => setPhotoInput(bi, el)"
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                @change="onPhotos(bi, $event)"
+              />
+              <div v-if="block.图片.length" class="photo-editor">
+                <div v-for="(img, pi) in block.图片" :key="pi" class="photo-edit">
+                  <img :src="img.src" :alt="img.name || '不良图片'" />
+                  <button type="button" title="移除" @click="removePhoto(bi, pi)">✕</button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <button
@@ -339,7 +365,9 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import ComboField from "./ComboField.vue";
 import {
+  MAX_PHOTOS,
   addInspection,
+  compressImage,
   deleteInspection,
   downloadCsv,
   flattenInspections,
@@ -661,7 +689,64 @@ function submissionOptionLabel(s) {
 }
 
 function emptyBlock() {
-  return { 外观抽检数量: "", 机能抽检数量: "", inspectors: [""], defects: [], 判定: "OK", 复判人: "" };
+  return {
+    外观抽检数量: "",
+    机能抽检数量: "",
+    inspectors: [""],
+    defects: [],
+    判定: "OK",
+    复判人: "",
+    图片: [],
+  };
+}
+
+const photoInputs = ref({});
+
+function setPhotoInput(bi, el) {
+  if (el) photoInputs.value[bi] = el;
+}
+
+function pickPhotos(bi) {
+  photoInputs.value[bi]?.click();
+}
+
+async function addPhotoFiles(bi, files) {
+  const block = form.value.blocks[bi];
+  if (!block) return;
+  const list = [...(block.图片 || [])];
+  for (const file of files) {
+    if (!file || !String(file.type || "").startsWith("image/")) continue;
+    if (list.length >= MAX_PHOTOS) {
+      alert(`最多上传 ${MAX_PHOTOS} 张图片`);
+      break;
+    }
+    try {
+      list.push(await compressImage(file));
+    } catch (err) {
+      alert(err.message || "读取图片失败");
+    }
+  }
+  block.图片 = list;
+}
+
+async function onPhotos(bi, event) {
+  const files = [...(event.target.files || [])];
+  event.target.value = "";
+  await addPhotoFiles(bi, files);
+}
+
+async function onPastePhotos(bi, event) {
+  const files = [...(event.clipboardData?.items || [])]
+    .filter((item) => item.type.startsWith("image/"))
+    .map((item) => item.getAsFile())
+    .filter(Boolean);
+  if (!files.length) return;
+  event.preventDefault();
+  await addPhotoFiles(bi, files);
+}
+
+function removePhoto(bi, index) {
+  form.value.blocks[bi].图片.splice(index, 1);
 }
 
 function blankForm() {
@@ -754,6 +839,7 @@ function openEdit(c) {
         defects: (c.不良组 || []).map((d) => ({ ...d })),
         判定: normalizeJudge(c.判定),
         复判人: c.复判人 || "",
+        图片: Array.isArray(c.图片) ? c.图片.map((img) => ({ ...img })) : [],
       },
     ],
   };
@@ -806,6 +892,13 @@ function validateBlockInspectors(block, label = "本组") {
   return names;
 }
 
+function validateNgPhotos(block, label = "本组") {
+  if (!isNg(block.判定)) return;
+  if (!(block.图片 || []).some((img) => img && img.src)) {
+    throw new Error(`${label}：判定为 NG 必须上传至少一张现场图片，否则不能提交异常`);
+  }
+}
+
 async function save() {
   saving.value = true;
   modal.value.error = "";
@@ -813,6 +906,7 @@ async function save() {
     if (modal.value.id) {
       const block = form.value.blocks[0];
       const names = validateBlockInspectors(block);
+      validateNgPhotos(block);
       const joined = names.join("；");
       const payload = {
         外观抽检数量: block.外观抽检数量,
@@ -821,6 +915,7 @@ async function save() {
         判定: normalizeJudge(block.判定),
         复判人: String(block.复判人 || "").trim(),
         defects: block.defects,
+        图片: isNg(block.判定) ? block.图片 || [] : [],
       };
       if (modal.value.version != null) payload.expected_version = modal.value.version;
       console.log("[抽检登记] 保存(修改)", { iid: modal.value.id, 判定: payload.判定 });
@@ -838,6 +933,7 @@ async function save() {
       const allNames = [];
       form.value.blocks.forEach((block, i) => {
         const names = validateBlockInspectors(block, `第 ${i + 1} 组`);
+        validateNgPhotos(block, `第 ${i + 1} 组`);
         allNames.push(...names);
       });
       if (new Set(allNames).size !== allNames.length) {
@@ -848,6 +944,7 @@ async function save() {
           sid: form.value.sid,
           检验员: joinInspectors(block),
           判定: normalizeJudge(block.判定),
+          图片: isNg(block.判定) ? (block.图片 || []).length : 0,
         });
         const created = await addInspection(props.workbookId, form.value.sid, {
           外观抽检数量: block.外观抽检数量,
@@ -856,6 +953,7 @@ async function save() {
           判定: normalizeJudge(block.判定),
           复判人: String(block.复判人 || "").trim(),
           defects: block.defects,
+          图片: isNg(block.判定) ? block.图片 || [] : [],
         });
         if (created && !Array.isArray(created.entries)) {
           console.log("[抽检登记] 新建接口未返回 entries（正常），改为重新 load", {

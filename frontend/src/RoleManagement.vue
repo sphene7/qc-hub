@@ -102,8 +102,10 @@ const permFields = [
   { key: "read", label: "查看", desc: "看列表与详情（通用）" },
   { key: "edit", label: "编辑", desc: "巡检/客诉等：新增与修改" },
   { key: "delete", label: "删除", desc: "删除记录（通用）" },
-  { key: "submit", label: "送检", desc: "仅产品抽检：送检登记" },
-  { key: "inspect", label: "抽检", desc: "仅产品抽检：抽检登记" },
+  { key: "view_submit", label: "查看送检", desc: "只看送检登记，不能新增或修改" },
+  { key: "submit", label: "送检", desc: "送检登记：可新增、修改（含查看）" },
+  { key: "view_inspect", label: "查看抽检", desc: "只看抽检登记，不能新增或修改" },
+  { key: "inspect", label: "抽检", desc: "抽检登记：可新增、修改（含查看）" },
   { key: "handle", label: "异常", desc: "仅产品抽检：异常处理" },
   { key: "reclassify", label: "跨类移动", desc: "类别管理：把不良描述改到其他大类" },
 ];
@@ -119,7 +121,9 @@ function blankForm() {
       update: false,
       delete: false,
       submit: false,
+      view_submit: false,
       inspect: false,
+      view_inspect: false,
       handle: false,
       reclassify: false,
     },
@@ -132,7 +136,9 @@ function summary(role) {
   if (p.read) chips.push("查看");
   if (p.create || p.update) chips.push("编辑");
   if (p.delete) chips.push("删除");
+  if (p.view_submit && !p.submit) chips.push("查看送检");
   if (p.submit) chips.push("送检");
+  if (p.view_inspect && !p.inspect) chips.push("查看抽检");
   if (p.inspect) chips.push("抽检");
   if (p.handle) chips.push("异常");
   if (p.reclassify) chips.push("跨类移动");
@@ -186,7 +192,9 @@ function openEdit(role) {
       update: !!p.update,
       delete: !!p.delete,
       submit: !!p.submit,
+      view_submit: !!p.view_submit,
       inspect: !!p.inspect,
+      view_inspect: !!p.view_inspect,
       handle: !!p.handle,
       reclassify: !!p.reclassify,
     },
@@ -227,12 +235,14 @@ async function save() {
       name: form.value.name,
       description: form.value.description,
       permissions: {
-        read: !!p.read || editOn || !!p.delete || !!p.submit || !!p.inspect || !!p.handle || !!p.reclassify,
+        read: !!p.read || editOn || !!p.delete || !!p.submit || !!p.view_submit || !!p.inspect || !!p.view_inspect || !!p.handle || !!p.reclassify,
         create: editOn,
         update: editOn,
         delete: !!p.delete,
         submit: !!p.submit,
+        view_submit: !!p.view_submit,
         inspect: !!p.inspect,
+        view_inspect: !!p.view_inspect,
         handle: !!p.handle,
         reclassify: !!p.reclassify,
       },

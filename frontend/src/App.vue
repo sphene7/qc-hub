@@ -182,7 +182,7 @@
 
       <!-- 抽检三级登记：送检 → 抽检（检验员）→ 异常，三个独立页面 -->
       <SamplingSubmitView
-        v-if="hasAiDashboard && projectView === 'submit' && isOqcProject"
+        v-if="hasAiDashboard && projectView === 'submit' && isOqcProject && canSeeSubmit"
         :workbook-id="workbookId"
         :can-create="projectPermissions.create"
         :can-update="projectPermissions.update"
@@ -192,7 +192,7 @@
         :dept="projectPermissions.dept"
       />
       <SamplingInspectView
-        v-if="hasAiDashboard && projectView === 'inspect' && isOqcProject"
+        v-if="hasAiDashboard && projectView === 'inspect' && isOqcProject && canSeeInspect"
         :workbook-id="workbookId"
         :can-update="projectPermissions.update"
         :can-delete="projectPermissions.delete"
@@ -604,12 +604,12 @@ const visibleNavItems = computed(() =>
     submit: {
       key: "submit",
       label: "送检登记",
-      show: hasAiDashboard.value && isOqcProject.value && projectPermissions.value.submit,
+      show: hasAiDashboard.value && isOqcProject.value && canSeeSubmit.value,
     },
     inspect: {
       key: "inspect",
       label: "抽检登记",
-      show: hasAiDashboard.value && isOqcProject.value && projectPermissions.value.inspect,
+      show: hasAiDashboard.value && isOqcProject.value && canSeeInspect.value,
     },
     defect: {
       key: "defect",
@@ -644,7 +644,9 @@ const projectPermissions = computed(() => {
       update: false,
       delete: false,
       inspect: false,
+      view_inspect: false,
       submit: false,
+      view_submit: false,
       handle: false,
       reclassify: false,
       dept: "",
@@ -657,7 +659,9 @@ const projectPermissions = computed(() => {
       update: true,
       delete: true,
       inspect: true,
+      view_inspect: true,
       submit: true,
+      view_submit: true,
       handle: true,
       reclassify: true,
       dept: "",
@@ -670,12 +674,21 @@ const projectPermissions = computed(() => {
     update: !!p.update,
     delete: !!p.delete,
     inspect: p.inspect == null ? !!p.update : !!p.inspect,
+    view_inspect: !!p.view_inspect,
     submit: p.submit == null ? !!(p.create || p.update) : !!p.submit,
+    view_submit: !!p.view_submit,
     handle: p.handle == null ? !!p.update : !!p.handle,
     reclassify: !!p.reclassify,
     dept: p.dept || "",
   };
 });
+
+const canSeeSubmit = computed(
+  () => projectPermissions.value.submit || projectPermissions.value.view_submit,
+);
+const canSeeInspect = computed(
+  () => projectPermissions.value.inspect || projectPermissions.value.view_inspect,
+);
 
 const canEditCodeTable = computed(() => {
   const p = projectPermissions.value;
