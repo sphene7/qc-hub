@@ -106,7 +106,7 @@
               </td>
             </tr>
             <template v-else>
-              <tr v-for="e in filtered" :key="e.送检单号" class="clickable" @click="openEdit(e)">
+              <tr v-for="e in paged" :key="e.送检单号" class="clickable" @click="openEdit(e)">
                 <td class="ops" @click.stop>
                   <button
                     v-if="canInspect"
@@ -156,6 +156,8 @@
         </table>
       </div>
     </div>
+
+    <ListPager v-model:page="page" v-model:page-size="pageSize" :total="filtered.length" />
 
     <div v-if="modal.open" class="smp-overlay">
       <div class="smp-modal">
@@ -276,6 +278,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router";
 import { authFetch } from "./api.js";
 import ComboField from "./ComboField.vue";
+import ListPager from "./ListPager.vue";
 import {
   createSubmission,
   defectCount,
@@ -436,6 +439,19 @@ const filtered = computed(() =>
     );
   }),
 );
+const page = ref(1);
+const pageSize = ref(50);
+const paged = computed(() => {
+  const start = (page.value - 1) * pageSize.value;
+  return filtered.value.slice(start, start + pageSize.value);
+});
+watch([filters, status], () => {
+  page.value = 1;
+}, { deep: true });
+watch(filtered, () => {
+  const pages = Math.max(1, Math.ceil(filtered.value.length / pageSize.value));
+  if (page.value > pages) page.value = pages;
+});
 const todayMine = computed(() => {
   const today = todayStr();
   return entries.value.filter((e) => String(e.日期 || "").slice(0, 10) === today && (e.登记人 || "") === meName()).length;

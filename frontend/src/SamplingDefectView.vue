@@ -98,7 +98,7 @@
               </td>
             </tr>
             <template v-else>
-              <tr v-for="c in filtered" :key="c.抽检单号" class="clickable" @click="openEdit(c)">
+              <tr v-for="c in paged" :key="c.抽检单号" class="clickable" @click="openEdit(c)">
                 <td class="ops" @click.stop>
                   <button v-if="canHandle" type="button" class="smp-link" @click="openEdit(c)">
                     {{ c.异常处理 ? "修改" : "处理" }}
@@ -144,6 +144,8 @@
       </div>
     </div>
 
+    <ListPager v-model:page="page" v-model:page-size="pageSize" :total="filtered.length" />
+
     <div v-if="modal.open" class="smp-overlay">
       <div class="smp-modal">
         <div class="smp-modal-head">
@@ -172,9 +174,6 @@
               <p class="smp-hint">抽检登记上传的图片，鼠标悬停可放大</p>
               <PhotoStrip :images="form.图片" size="md" />
             </div>
-            <p v-else-if="isNg(form.judge)" class="smp-modal-error">
-              判定为 NG 必须先在抽检登记上传现场图片，否则不能提交异常。
-            </p>
             <div class="smp-chips" style="margin-top: 10px">
               <span>判定<strong :class="isNg(form.judge) ? 'bad' : 'ok'">{{ form.judge || '-' }}</strong></span>
               <span>不良数量<strong>{{ form.qty || 0 }}</strong></span>
@@ -271,6 +270,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import ComboField from "./ComboField.vue";
+import ListPager from "./ListPager.vue";
 import PhotoStrip from "./PhotoStrip.vue";
 import RichTextField from "./RichTextField.vue";
 import {
@@ -435,6 +435,19 @@ const filtered = computed(() =>
     );
   }),
 );
+const page = ref(1);
+const pageSize = ref(50);
+const paged = computed(() => {
+  const start = (page.value - 1) * pageSize.value;
+  return filtered.value.slice(start, start + pageSize.value);
+});
+watch([filters, statusFilter], () => {
+  page.value = 1;
+}, { deep: true });
+watch(filtered, () => {
+  const pages = Math.max(1, Math.ceil(filtered.value.length / pageSize.value));
+  if (page.value > pages) page.value = pages;
+});
 
 function blankForm() {
   return {
@@ -525,17 +538,10 @@ function resetFilters() {
   preset.value = "";
 }
 
-const ngMissingPhotos = computed(
-  () => isNg(form.value.judge) && !(form.value.图片 || []).some((img) => img && img.src),
-);
-
 async function save() {
   saving.value = true;
   modal.value.error = "";
   try {
-    if (ngMissingPhotos.value) {
-      throw new Error("判定为 NG 必须先在抽检登记上传现场图片，否则不能提交异常");
-    }
     const payload = {
       OA单号: form.value.OA单号,
       指定质控公司: form.value.指定质控公司,

@@ -310,6 +310,36 @@ input.locked,
 .smp-field input.locked { background: #f4f6f2; color: #6f756c; }
 
 .smp-photos { margin-top: 12px; }
+
+.smp-pagination {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 4px 2px;
+  font-size: 13px;
+  color: #4d5448;
+}
+.smp-pagination button {
+  border: 1px solid #d9ded3;
+  background: #fff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.smp-pagination button:disabled { opacity: 0.45; cursor: default; }
+.smp-page-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #797f74;
+}
+.smp-page-size select {
+  border: 1px solid #d9ded3;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: #fff;
+}
 .photo-strip {
   display: inline-flex;
   flex-wrap: wrap;

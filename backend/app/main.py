@@ -1074,7 +1074,18 @@ def delete_department(dept_id: int, current_user: User = Depends(get_current_use
 DEFAULT_ROLES = [
     {"name": "送检员", "description": "登记送检单，只看本课室", "permissions": {"read": True, "create": True, "update": True, "submit": True}},
     {"name": "检验员", "description": "登记抽检与不良", "permissions": {"read": True, "create": True, "update": True, "inspect": True}},
-    {"name": "品质", "description": "处理异常（OA/对策/结案）", "permissions": {"read": True, "create": True, "update": True, "handle": True}},
+    {
+        "name": "品质",
+        "description": "处理异常，并可查看送检登记和抽检登记",
+        "permissions": {
+            "read": True,
+            "create": True,
+            "update": True,
+            "handle": True,
+            "view_submit": True,
+            "view_inspect": True,
+        },
+    },
     {
         "name": "项目主管",
         "description": "全部权限",
@@ -1099,6 +1110,16 @@ DEFAULT_ROLES = [
         "name": "组立",
         "description": "组立同事：查看送检和抽检，并可处理异常",
         "permissions": {"read": True, "view_submit": True, "view_inspect": True, "handle": True},
+    },
+    {
+        "name": "采购",
+        "description": "采购：只看送检登记和抽检登记，不能新增或修改",
+        "permissions": {"read": True, "view_submit": True, "view_inspect": True},
+    },
+    {
+        "name": "生管",
+        "description": "生管：只看送检登记和抽检登记，不能新增或修改",
+        "permissions": {"read": True, "view_submit": True, "view_inspect": True},
     },
 ]
 

@@ -920,12 +920,6 @@ def _photos_json(payload: dict[str, Any], *, verdict: str) -> str | None:
     return json.dumps(cleaned, ensure_ascii=False) if cleaned else None
 
 
-def _require_ng_photos(verdict: str, photos_json: str | None) -> None:
-    """NG 必须有现场图片，否则不能落成异常。"""
-    if _verdict_is_ng(verdict) and not _load_photos(photos_json):
-        raise ValueError("判定为 NG 必须上传至少一张现场图片，否则不能提交异常")
-
-
 def _exception_is_manual(record: SamplingException) -> bool:
     return any(
         [
@@ -1091,7 +1085,6 @@ def add_inspection(wid, item, sid, payload, user_id, db, user_label: str = "") -
         updated_at=_now(),
         defects=defects,
     )
-    _require_ng_photos(verdict, inspection.photos)
     sub.inspections.append(inspection)
     db.flush()
     _sync_ng_exception(db, inspection, sub)
@@ -1145,7 +1138,6 @@ def update_inspection(wid, item, iid, payload, user_id, db, user_label: str = ""
         inspection.photos = photos
     elif not _verdict_is_ng(verdict):
         inspection.photos = None
-    _require_ng_photos(verdict, inspection.photos)
     inspection.version = int(inspection.version or 1) + 1
     inspection.updated_at = _now()
     inspection.defects = defects
@@ -1188,8 +1180,6 @@ def upsert_exception(wid, item, iid, payload, user_id, db, user_label: str = "")
     inspection = _get_inspection(db, project, iid)
     if inspection is None:
         raise ValueError("抽检记录不存在")
-    if _verdict_is_ng(inspection.verdict) and not _load_photos(inspection.photos):
-        raise ValueError("判定为 NG 必须先在抽检登记上传现场图片，否则不能提交异常")
 
     close_date = _date(payload.get("结案日期"))
     start = inspection.submission.submit_date
