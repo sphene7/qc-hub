@@ -76,6 +76,7 @@
               <th class="ops">操作</th>
               <th>送检单号</th>
               <th>工单号</th>
+              <th>层别备注</th>
               <th>送检日期</th>
               <th>部番</th>
               <th>送检类型</th>
@@ -95,9 +96,9 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading"><td colspan="19"><div class="smp-empty">加载中…</div></td></tr>
+            <tr v-if="loading"><td colspan="20"><div class="smp-empty">加载中…</div></td></tr>
             <tr v-else-if="!filtered.length">
-              <td colspan="19">
+              <td colspan="20">
                 <div class="smp-empty">
                   <span class="smp-empty-icon">📋</span>
                   没有符合条件的送检单
@@ -123,6 +124,7 @@
                 </td>
                 <td class="mono">{{ e.送检单号 }}</td>
                 <td class="mono">{{ e.工单号 || "-" }}</td>
+                <td class="remark"><span :title="e.层别备注 || ''">{{ e.层别备注 || "-" }}</span></td>
                 <td>{{ e.送检日期 || e.日期 }}</td>
                 <td class="mono">{{ e.部番 || e.机种 || "-" }}</td>
                 <td>{{ e.送检类型 || "-" }}</td>
