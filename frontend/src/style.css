@@ -103,7 +103,8 @@ body.monitor-fullscreen {
 
 .chart-theme-screen .card,
 .chart-theme-screen .chart-card,
-.chart-theme-screen .kpi-card {
+.chart-theme-screen .kpi-card,
+.chart-theme-screen .dash-card {
   background: linear-gradient(145deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, .02) 42%, rgba(255, 255, 255, .035) 100%) !important;
   background-image: none !important;
   color: #f5f0ff !important;
@@ -111,6 +112,20 @@ body.monitor-fullscreen {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10) !important;
   backdrop-filter: blur(5px) saturate(110%);
   -webkit-backdrop-filter: blur(5px) saturate(110%);
+}
+
+.chart-theme-screen .dash-card {
+  border-radius: 12px !important;
+  padding: 12px 12px 8px;
+}
+
+.chart-theme-screen .dash-card h3,
+.chart-theme-screen .dash-hint {
+  color: rgba(237, 233, 254, .78) !important;
+}
+
+.chart-theme-screen .dashboard-grid {
+  gap: 14px;
 }
 
 .chart-theme-screen .toolbar.card {

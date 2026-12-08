@@ -191,13 +191,17 @@ const trendChart = computed(() => {
   const sections = payload.value.sections || [];
   const days = payload.value.days_in_month || 31;
   const xLabels = Array.from({ length: days }, (_, i) => `${i + 1}日`);
+  const screen = chartTheme.value === "screen";
   const series = sections.map((sec, idx) => ({
     name: sec.name,
     type: "line",
     connectNulls: false,
+    // 仅有值的点显示圆点，避免空日在图外留下游离点
+    showSymbol: true,
+    showAllSymbol: "auto",
     symbol: "circle",
-    symbolSize: 5,
-    lineStyle: { width: 2 },
+    symbolSize: screen ? 8 : 5,
+    lineStyle: { width: screen ? 3 : 2 },
     itemStyle: { color: sectionColor(sec.name, idx) },
     data: (sec.days || []).map((cell) => {
       if (cell.rate == null || !cell.sent) return null;
@@ -211,18 +215,27 @@ const trendChart = computed(() => {
       trigger: "axis",
       valueFormatter: (v) => (v == null ? "-" : `${Number(v).toFixed(1)}%`),
     },
-    legend: { top: 4, data: sections.map((s) => s.name) },
-    grid: { left: 48, right: 24, top: 48, bottom: 36 },
+    legend: {
+      top: 0,
+      type: sections.length > 6 ? "scroll" : "plain",
+      data: sections.map((s) => s.name),
+      itemWidth: 14,
+      itemHeight: 10,
+      textStyle: { fontSize: screen ? 12 : 11 },
+    },
+    grid: { left: 56, right: 28, top: 52, bottom: 40, containLabel: true },
     xAxis: {
       type: "category",
+      boundaryGap: false,
       data: xLabels,
-      axisLabel: { interval: 0, fontSize: 10 },
+      axisLabel: { interval: screen ? 1 : 0, fontSize: screen ? 11 : 10 },
     },
     yAxis: {
       type: "value",
       min: 60,
       max: 110,
       axisLabel: { formatter: "{value}%" },
+      splitNumber: 5,
     },
     series,
   };
@@ -268,7 +281,7 @@ const sectionPassChart = computed(() => {
         label: {
           show: true,
           position: "top",
-          fontSize: 10,
+          fontSize: chartTheme.value === "screen" ? 11 : 10,
           formatter: (p) => (p.value == null ? "" : `${p.value}%`),
         },
       },
@@ -281,20 +294,27 @@ const sectionNgChart = computed(() => {
   if (!rows.length) {
     return emptyChartOption("本月无 NG");
   }
+  const screen = chartTheme.value === "screen";
   return {
+    color: rows.map((r, i) => sectionColor(r.name, i)),
     tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
-    legend: { bottom: 0, type: "scroll" },
+    legend: { bottom: 0, type: "scroll", textStyle: { fontSize: screen ? 12 : 11 } },
     series: [
       {
         type: "pie",
-        radius: ["36%", "62%"],
+        radius: screen ? ["34%", "60%"] : ["36%", "62%"],
         center: ["50%", "46%"],
         data: rows.map((r, i) => ({
           name: r.name,
           value: r.value,
           itemStyle: { color: sectionColor(r.name, i) },
         })),
-        label: { formatter: "{b}\n{d}%", fontSize: 11 },
+        label: {
+          formatter: "{b}\n{d}%",
+          fontSize: screen ? 12 : 11,
+          lineHeight: 16,
+        },
+        labelLine: { length: 12, length2: 8 },
       },
     ],
   };
@@ -370,12 +390,17 @@ const seriesChart = computed(() =>
 );
 
 function emptyChartOption(text) {
+  const screen = chartTheme.value === "screen";
   return {
     title: {
       text: text,
       left: "center",
       top: "middle",
-      textStyle: { color: "#94a3b8", fontSize: 13, fontWeight: 400 },
+      textStyle: {
+        color: screen ? "rgba(237, 233, 254, .62)" : "#94a3b8",
+        fontSize: 13,
+        fontWeight: 400,
+      },
     },
     xAxis: { show: false },
     yAxis: { show: false },

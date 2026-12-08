@@ -80,26 +80,61 @@ function themedOption(option) {
     if (!value) return value;
     const item = {
       ...value,
-      axisLine: { ...(value.axisLine || {}), lineStyle: { ...(value.axisLine?.lineStyle || {}), color: "rgba(180, 190, 220, .28)" } },
-      axisLabel: { ...(value.axisLabel || {}), color: "rgba(210, 215, 230, .55)" },
-      splitLine: { ...(value.splitLine || {}), lineStyle: { ...(value.splitLine?.lineStyle || {}), color: "rgba(160, 170, 200, .08)" } },
-      nameTextStyle: { ...(value.nameTextStyle || {}), color: "rgba(210, 215, 230, .55)" },
+      axisLine: {
+        show: value.axisLine?.show !== false,
+        ...(value.axisLine || {}),
+        lineStyle: { ...(value.axisLine?.lineStyle || {}), color: "rgba(226, 232, 255, .42)" },
+      },
+      axisTick: { ...(value.axisTick || {}), lineStyle: { color: "rgba(226, 232, 255, .35)" } },
+      axisLabel: {
+        ...(value.axisLabel || {}),
+        color: "rgba(245, 240, 255, .88)",
+        fontSize: value.axisLabel?.fontSize ?? 11,
+      },
+      splitLine: {
+        show: value.splitLine?.show !== false,
+        ...(value.splitLine || {}),
+        lineStyle: {
+          ...(value.splitLine?.lineStyle || {}),
+          color: "rgba(196, 181, 253, .16)",
+          type: value.splitLine?.lineStyle?.type || "dashed",
+        },
+      },
+      nameTextStyle: { ...(value.nameTextStyle || {}), color: "rgba(237, 233, 254, .78)" },
     };
     return item;
   };
   next.backgroundColor = "transparent";
-  next.color = SCREEN_PALETTE;
-  next.textStyle = { ...(next.textStyle || {}), color: "rgba(230, 232, 240, .88)" };
+  // 保留业务色（课室配色）；仅在未指定时用柔和调色板兜底
+  if (!option.color?.length) next.color = SCREEN_PALETTE;
+  else next.color = option.color.map((c, i) => softenHex(c, i));
+  next.textStyle = { ...(next.textStyle || {}), color: "rgba(245, 240, 255, .92)" };
   next.tooltip = {
     ...(next.tooltip || {}),
-    backgroundColor: "rgba(22, 26, 38, .92)",
-    borderColor: "rgba(160, 170, 200, .28)",
-    textStyle: { color: "rgba(230, 232, 240, .9)" },
+    backgroundColor: "rgba(18, 12, 34, .94)",
+    borderColor: "rgba(196, 181, 253, .35)",
+    textStyle: { color: "rgba(245, 240, 255, .95)", fontSize: 12 },
   };
   next.legend = {
     ...(next.legend || {}),
-    textStyle: { ...(next.legend?.textStyle || {}), color: "rgba(200, 205, 220, .62)" },
+    textStyle: {
+      ...(next.legend?.textStyle || {}),
+      color: "rgba(245, 240, 255, .9)",
+      fontSize: next.legend?.textStyle?.fontSize ?? 12,
+    },
+    pageTextStyle: { color: "rgba(237, 233, 254, .78)" },
+    pageIconColor: "rgba(196, 181, 253, .85)",
+    pageIconInactiveColor: "rgba(196, 181, 253, .28)",
   };
+  if (next.title && typeof next.title === "object") {
+    next.title = {
+      ...next.title,
+      textStyle: {
+        ...(next.title.textStyle || {}),
+        color: next.title.textStyle?.color || "rgba(237, 233, 254, .72)",
+      },
+    };
+  }
   next.xAxis = Array.isArray(next.xAxis) ? next.xAxis.map(axis) : axis(next.xAxis);
   next.yAxis = Array.isArray(next.yAxis) ? next.yAxis.map(axis) : axis(next.yAxis);
   next.series = (next.series || []).map((series, idx) => {
@@ -126,24 +161,47 @@ function themedOption(option) {
         ...series,
         data,
         itemStyle: { ...baseItem, opacity: baseItem.opacity ?? 0.95 },
-        label: { ...(series.label || {}), color: "rgba(220, 224, 235, .72)" },
+        label: {
+          ...(series.label || {}),
+          color: "rgba(245, 240, 255, .9)",
+          fontSize: series.label?.fontSize ?? 12,
+        },
+        labelLine: {
+          ...(series.labelLine || {}),
+          lineStyle: { color: "rgba(196, 181, 253, .45)" },
+        },
       };
     }
     const soft = softenHex(series.itemStyle?.color || series.lineStyle?.color, idx);
+    const isLine = series.type === "line";
     return {
       ...series,
-      itemStyle: { ...baseItem, color: soft, opacity: baseItem.opacity ?? 0.92 },
+      // 空值不画点，避免左侧出现游离圆点
+      showSymbol: series.showSymbol ?? isLine,
+      showAllSymbol: series.showAllSymbol ?? false,
+      symbol: series.symbol || (isLine ? "circle" : series.symbol),
+      symbolSize: Math.max(series.symbolSize ?? 0, isLine ? 7 : series.symbolSize ?? 0) || series.symbolSize,
+      itemStyle: { ...baseItem, color: soft, opacity: baseItem.opacity ?? 0.95 },
       lineStyle: {
         ...baseLine,
         color: soft,
-        width: baseLine.width ?? 2,
-        opacity: Math.min(baseLine.opacity ?? 0.82, 0.85),
+        width: Math.max(baseLine.width ?? 2, 2.75),
+        opacity: baseLine.opacity ?? 0.95,
       },
-      label: { ...(series.label || {}), color: "rgba(220, 224, 235, .72)" },
+      label: {
+        ...(series.label || {}),
+        color: "rgba(245, 240, 255, .9)",
+        fontSize: series.label?.fontSize ?? 11,
+      },
       // 面积/散点等避免高亮发光
       areaStyle: series.areaStyle
         ? { ...series.areaStyle, opacity: Math.min(series.areaStyle.opacity ?? 0.18, 0.22) }
         : series.areaStyle,
+      emphasis: {
+        ...(series.emphasis || {}),
+        focus: series.emphasis?.focus || "series",
+        lineStyle: { width: Math.max(baseLine.width ?? 2, 3.25) },
+      },
     };
   });
   return next;
