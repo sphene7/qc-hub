@@ -16,7 +16,7 @@
 
       <div class="rule-tabs oqc-page-tabs">
         <button type="button" :class="{ on: oqcPage === 1 }" @click="oqcPage = 1">第一页 · 不良现象</button>
-        <button type="button" :class="{ on: oqcPage === 2 }" @click="oqcPage = 2">第二页 · 机种 · 课室</button>
+        <button type="button" :class="{ on: oqcPage === 2 }" @click="oqcPage = 2">第二页 · 机种送检科室</button>
         <button type="button" :class="{ on: oqcPage === 3 }" @click="oqcPage = 3">第三页 · 机种 · 负责人</button>
         <button type="button" :class="{ on: oqcPage === 4 }" @click="oqcPage = 4">第四页 · 课室负责人 · 课室</button>
         <button type="button" :class="{ on: oqcPage === 5 }" @click="oqcPage = 5">第五页 · 部番对照</button>
@@ -122,18 +122,38 @@
         <section v-show="oqcPage === 2" class="oqc-section">
           <header class="oqc-section-head">
             <div>
-              <h3>机种 · 课室（送检单位）</h3>
+              <h3>机种送检科室</h3>
               <p class="section-desc">
-                共 <strong>{{ oqcModelSectionGroups.length }}</strong> 个课室（大类）、
+                共 <strong>{{ oqcModelSectionGroups.length }}</strong> 个送检科室、
                 <strong>{{ oqcModelSectionsDisplay.length }}</strong> 项机种
-                <span class="overview-hint">· 与第一页「大类」同样按课室分组</span>
+                <span v-if="oqcModelSectionSearch" class="overview-hint">
+                  · 当前匹配 <strong>{{ filteredOqcModelSectionGroups.length }}</strong> 个科室、
+                  <strong>{{ filteredOqcModelSectionModelCount }}</strong> 项机种
+                </span>
+                <span class="overview-hint">· 送检登记按机种带出送检单位；新增/改名会同步到权限「部门/课室」</span>
               </p>
-      </div>
-            <button v-if="canEdit" type="button" class="primary-btn" @click="openOqcSectionMajorCreate">添加课室</button>
+            </div>
+            <button v-if="canEdit" type="button" class="primary-btn" @click="openOqcSectionMajorCreate">添加科室</button>
           </header>
-          <div v-if="oqcModelSectionGroups.length" class="category-grid">
+          <div class="category-search-bar">
+            <input
+              v-model.trim="oqcModelSectionSearch"
+              type="search"
+              placeholder="搜索机种或送检科室，如 F118 / 变焦一课"
+            />
+            <button
+              v-if="oqcModelSectionSearch"
+              type="button"
+              class="ghost-btn"
+              @click="oqcModelSectionSearch = ''"
+            >清除</button>
+            <span v-if="oqcModelSectionSearch" class="search-result-hint">
+              匹配 {{ filteredOqcModelSectionGroups.length }} 个科室
+            </span>
+          </div>
+          <div v-if="filteredOqcModelSectionGroups.length" class="category-grid">
             <article
-              v-for="group in oqcModelSectionGroups"
+              v-for="group in filteredOqcModelSectionGroups"
               :key="'msg-' + group.category"
               class="category-card cat-oqc-section"
             >
@@ -147,11 +167,11 @@
                   <button
                     type="button"
                     class="card-add-btn"
-                    title="在此课室下添加机种"
+                    title="在此科室下添加机种"
                     @click="openOqcModelSectionCreateForCategory(group.category)"
                   >+ 机种</button>
-                  <button type="button" class="icon-btn" title="编辑课室" @click="openOqcClassroomMajorEdit(group.category)">✏️</button>
-                  <button type="button" class="icon-btn" title="删除课室" @click="confirmOqcClassroomMajorDelete(group)">🗑️</button>
+                  <button type="button" class="icon-btn" title="编辑科室" @click="openOqcClassroomMajorEdit(group.category)">✏️</button>
+                  <button type="button" class="icon-btn" title="删除科室" @click="confirmOqcClassroomMajorDelete(group)">🗑️</button>
                 </div>
               </header>
               <ul class="classification-list compact">
@@ -171,7 +191,9 @@
               <p v-if="!group.items.length" class="category-empty-hint">暂无机种，点击「+ 机种」添加小类</p>
             </article>
           </div>
-          <p v-else class="empty-hint">暂无机种与课室映射</p>
+          <p v-else class="empty-hint">
+            {{ oqcModelSectionSearch ? '没有匹配的机种或送检科室' : '暂无机种与送检科室映射' }}
+          </p>
         </section>
 
         <section v-show="oqcPage === 3" class="oqc-section oqc-section--owner-table">
@@ -310,7 +332,7 @@
             <h3>部番对照 · 事业部</h3>
             <p class="section-desc">
               来自《OQC 表格对应表》：送检登记填「部番」时按这张表自动匹配「事业部」
-             （先精确匹配部番，其次按「-」前的基型唯一匹配）。可上传 xls/xlsx/csv 批量导入。
+             （先精确匹配部番，其次按「-」前的基型唯一匹配）。可先「导出模板」填写，再上传 xls/xlsx/csv 批量导入。
             </p>
           </div>
         </header>
@@ -434,20 +456,23 @@
           </div>
           <form class="editor-body" @submit.prevent="saveOqcModelSectionEditor">
             <label v-if="oqcModelSectionIntent !== 'minor'" class="field">
-              <span>{{ oqcModelSectionIntent === 'major-edit' ? '课室名称（大类）' : '课室（大类）' }}</span>
+              <span>{{ oqcModelSectionIntent === 'major-edit' ? '送检科室名称' : '送检科室' }}</span>
               <input
                 v-model.trim="formOqcSection"
                 required
                 list="oqc-section-options"
-                placeholder="送检单位 / 课室"
+                placeholder="优先选权限里的部门/课室，如 变焦一课"
               />
               <datalist id="oqc-section-options">
                 <option v-for="s in oqcSectionNameOptions" :key="s" :value="s" />
               </datalist>
+              <p class="field-hint">
+                建议从已有部门选；若填新名字，保存时会自动在权限「部门/课室」建同名项。改名会同步送检单与权限范围。
+              </p>
             </label>
             <label v-if="oqcModelSectionIntent === 'minor' || oqcModelSectionIntent === 'full'" class="field">
-              <span>机种（小类）</span>
-              <input v-model.trim="formOqcModel" required placeholder="系列 / 机种" />
+              <span>机种</span>
+              <input v-model.trim="formOqcModel" required placeholder="系列 / 机种，如 F118" />
             </label>
             <p v-if="oqcEditorError" class="editor-error">{{ oqcEditorError }}</p>
             <div class="dialog-actions">
@@ -847,6 +872,8 @@ const moduleSaving = ref(false);
 const syncHint = ref("");
 const ruleTab = ref("classification");
 const categorySearch = ref("");
+const oqcModelSectionSearch = ref("");
+const departmentNames = ref([]);
 const oqcPage = ref(1);
 const createIntent = ref("classification");
 const presetCategory = ref("");
@@ -1156,11 +1183,11 @@ const oqcModelSectionIntent = ref("full");
 const oqcModelOwnerIntent = ref("full");
 
 const oqcModelSectionDialogTitle = computed(() => {
-  if (oqcModelSectionIntent.value === "major-edit") return "编辑课室（大类）";
-  if (editingOqcModelSection.value) return "编辑机种（小类）";
-  if (oqcModelSectionIntent.value === "major") return "添加课室（大类）";
-  if (oqcModelSectionIntent.value === "minor") return "添加机种（小类）";
-  return "添加机种 · 课室";
+  if (oqcModelSectionIntent.value === "major-edit") return "编辑送检科室";
+  if (editingOqcModelSection.value) return "编辑机种";
+  if (oqcModelSectionIntent.value === "major") return "添加送检科室";
+  if (oqcModelSectionIntent.value === "minor") return "添加机种";
+  return "添加机种送检科室";
 });
 
 const oqcModelOwnerDialogTitle = computed(() => {
@@ -1247,8 +1274,36 @@ const oqcModelSectionGroupsCore = computed(() => {
 
 const oqcModelSectionGroups = computed(() => sortOqcSectionGroups(oqcModelSectionGroupsCore.value));
 
+const filteredOqcModelSectionGroups = computed(() => {
+  const query = oqcModelSectionSearch.value.trim().toLocaleLowerCase();
+  if (!query) return oqcModelSectionGroups.value;
+  return oqcModelSectionGroups.value
+    .map((group) => {
+      const categoryMatches = String(group.category).toLocaleLowerCase().includes(query);
+      return {
+        ...group,
+        items: categoryMatches
+          ? group.items
+          : group.items.filter((row) => String(row.model || "").toLocaleLowerCase().includes(query)),
+      };
+    })
+    .filter((group) =>
+      String(group.category).toLocaleLowerCase().includes(query) || group.items.length,
+    )
+    .map((group) => ({ ...group, count: group.items.length }));
+});
+
+const filteredOqcModelSectionModelCount = computed(() =>
+  filteredOqcModelSectionGroups.value.reduce((sum, group) => sum + group.items.length, 0),
+);
+
 const oqcSectionNameOptions = computed(() => {
   const set = new Set();
+  // 权限「部门/课室」优先，避免第二页写出权限里没有的名字
+  for (const name of departmentNames.value) {
+    const n = String(name || "").trim();
+    if (n) set.add(n);
+  }
   for (const g of oqcModelSectionGroupsCore.value) set.add(g.category);
   for (const r of oqcSectionHeadsDisplay.value) set.add(r.section);
   return [...set].sort((a, b) => a.localeCompare(b, "zh-CN"));
@@ -2400,6 +2455,17 @@ const genericRows = computed(() =>
 
 let loadDataSeq = 0;
 
+async function loadDepartmentNames() {
+  try {
+    const res = await authFetch("/api/departments/active-names");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return;
+    departmentNames.value = Array.isArray(data.names) ? data.names : [];
+  } catch {
+    /* 下拉仍可用代码表已有课室 */
+  }
+}
+
 async function loadData() {
   if (!props.workbookId) return;
   const seq = ++loadDataSeq;
@@ -2408,7 +2474,7 @@ async function loadData() {
   syncHint.value = "";
   try {
     if (isInspectionLayout.value || isOqcLayout.value) {
-      await loadClassifications();
+      await Promise.all([loadClassifications(), loadDepartmentNames()]);
       if (isInspectionLayout.value || isOqcLayout.value) {
         await loadRawRows();
       }

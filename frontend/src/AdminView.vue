@@ -54,7 +54,7 @@ defineEmits(["close", "settings-updated"]);
 
 const tabs = [
   { key: "users", label: "用户管理", desc: "维护账号、部门归属与登录状态", icon: "&#128100;" },
-  { key: "departments", label: "部门/课室", desc: "维护组织层级，送检范围的归属单位", icon: "&#127970;" },
+  { key: "departments", label: "部门/课室", desc: "组织与送检范围；改名会同步类别管理课室与送检单", icon: "&#127970;" },
   { key: "roles", label: "角色管理", desc: "定义角色与权限点，一次配置多处复用", icon: "&#128273;" },
   { key: "permissions", label: "权限管理", desc: "给用户按项目分配角色", icon: "&#128274;" },
   { key: "interface", label: "界面管理", desc: "控制列表展示与导航顺序", icon: "&#9881;" },

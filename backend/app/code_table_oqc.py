@@ -824,6 +824,11 @@ def rename_oqc_classroom_group(
         raise ValueError(f"找不到课室「{old_section}」")
     code_df = code_df.copy()
     code_df.loc[mask, "课室"] = section
+    # 第四页「课室_2」与第二页同名时一并改，避免负责人映射键分叉
+    if "课室_2" in code_df.columns:
+        mask2 = code_df["课室_2"].astype(str).str.strip() == old_section
+        if mask2.any():
+            code_df.loc[mask2, "课室_2"] = section
     item["frames"][resolved] = code_df
     sync = sync_oqc_rows_from_code(item)
     return {**oqc_payload(code_df, code_sheet=resolved, main_sheet=_find_oqc_main_sheet(spec)), "sync": sync}

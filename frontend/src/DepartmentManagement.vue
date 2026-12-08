@@ -11,6 +11,9 @@
       </div>
     </div>
 
+    <p class="hint">
+      课室名称需与类别管理「机种送检科室」一致。这里改名会同步代码表课室、送检单「送检单位」和权限「本课室」范围；类别管理新增/改名也会自动对齐到这里。
+    </p>
     <div v-if="notice" class="notice">{{ notice }}</div>
     <div v-if="error" class="error">{{ error }}</div>
 
@@ -283,6 +286,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 .count { font-size: 12px; color: #8a9086; }
 .toolbar-right { display: flex; gap: 8px; }
 
+.hint { margin: 0; font-size: 12.5px; color: #6f756c; line-height: 1.5; }
 .notice { padding: 8px 12px; border-radius: 8px; background: #eef6ea; color: #3a6b28; font-size: 13px; }
 .error { padding: 8px 12px; border-radius: 8px; background: #fdecea; color: #b03a2e; font-size: 13px; }
 

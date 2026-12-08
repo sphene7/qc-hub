@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile, Depends, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -90,6 +90,11 @@ from .logutil import log, LOG_FILE
 from .supervise import note_blocking, start_supervisor
 from .sheet_util import resolve_sheet_name, sheet_row_stats
 from .abnormal_monitor import build_module_monitor
+from .department_sync import (
+    classroom_in_use,
+    ensure_department,
+    sync_classroom_rename,
+)
 from .config import (
     IS_PRODUCT,
     ALLOW_UPLOAD,
@@ -1035,21 +1040,21 @@ def update_department(
         dept.parent_id = body.parent_id or None
 
     old_name = dept.name
-    dept.name = name
     if body.leader is not None:
         dept.leader = body.leader.strip() or None
     if body.sort_order is not None:
         dept.sort_order = body.sort_order
     if body.active is not None:
         dept.active = bool(body.active)
+    sync_info = None
     if old_name != name:
-        for member in db.query(ProjectMember).all():
-            perms = dict(member.permissions or {})
-            if perms.get("dept") == old_name:
-                perms["dept"] = name
-                member.permissions = perms
+        # 先同步（会改 departments.name + 权限/送检单/代码表），勿先改 dept.name 以免查不到旧名
+        sync_info = sync_classroom_rename(db, old_name, name, sync_code_tables=True)
+        db.refresh(dept)
+        if dept.name != name:
+            dept.name = name
     db.commit()
-    return {"message": "部门已更新"}
+    return {"message": "部门已更新", "sync": sync_info}
 
 
 @app.delete("/api/admin/departments/{dept_id}")
@@ -1064,9 +1069,34 @@ def delete_department(dept_id: int, current_user: User = Depends(get_current_use
         raise HTTPException(400, f"还有 {used} 名用户属于该部门，请先调整")
     if _department_children(db, dept_id):
         raise HTTPException(400, "还有下级部门，请先删除或移出")
+    in_use = classroom_in_use(db, dept.name)
+    if in_use["submissions"] or in_use["permissions"] or in_use["exceptions"]:
+        raise HTTPException(
+            400,
+            "该课室仍被使用："
+            f"送检单 {in_use['submissions']}、权限范围 {in_use['permissions']}、"
+            f"异常 {in_use['exceptions']}。请先改名迁移或停用，不要直接删除。",
+        )
     db.delete(dept)
     db.commit()
     return {"message": "部门已删除"}
+
+
+@app.get("/api/departments/active-names")
+def list_active_department_names(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """启用中的部门/课室名称（类别管理第二页下拉用，任意登录用户可读）。"""
+    _ = current_user
+    _ensure_departments_seeded(db)
+    rows = (
+        db.query(Department.name)
+        .filter(Department.active.is_(True))
+        .order_by(Department.sort_order, Department.name)
+        .all()
+    )
+    return {"names": [r[0] for r in rows if r[0]]}
 
 
 # ==================== 角色管理（RBAC） ====================
@@ -1374,6 +1404,25 @@ def _upsert_model_bu_rows(db: Session, rows: list[tuple[str, str]]) -> dict[str,
     }
 
 
+def _model_bu_template_xlsx() -> bytes:
+    """部番对照导入模板：表头「部番 / 事业部」，附两行示例。"""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "部番对照"
+    ws.append(["部番", "事业部"])
+    ws.append(["T5724-A1", "变焦"])
+    ws.append(["A032-E", "消费"])
+    ws.column_dimensions["A"].width = 18
+    ws.column_dimensions["B"].width = 14
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 def _parse_model_bu_upload(filename: str, raw: bytes) -> list[tuple[str, str]]:
     """解析部番对照上传文件：xls / xlsx / csv / tsv / txt。"""
     name = (filename or "").lower()
@@ -1469,6 +1518,24 @@ def list_model_bu_for_project(
     """部番对照（抽检项目内维护）。"""
     _sampling_ctx(wid, current_user, db, "read", "无权限")
     return _model_bu_payload(db, q, business_unit, page, page_size)
+
+
+@app.get("/api/workbooks/{wid}/sampling/model-bu/template")
+def download_model_bu_template_for_project(
+    wid: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """下载部番对照导入模板（xlsx），填完后用「导入对照表」上传。"""
+    _sampling_ctx(wid, current_user, db, "read", "无权限")
+    data = _model_bu_template_xlsx()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''%E9%83%A8%E7%95%AA%E5%AF%B9%E7%85%A7%E5%AF%BC%E5%85%A5%E6%A8%A1%E6%9D%BF.xlsx"
+        },
+    )
 
 
 def _can_maintain_model_bu(db: Session, wid: str, user: User) -> bool:
@@ -1829,6 +1896,21 @@ async def import_model_bu_for_project(
     result["parsed"] = len(rows)
     result["filename"] = file.filename
     return result
+
+
+@app.get("/api/admin/model-bu/template")
+def download_model_bu_template_admin(current_user: User = Depends(get_current_user)):
+    """下载部番对照导入模板（xlsx）。"""
+    if current_user.role != "super_admin":
+        raise HTTPException(403, "需要超级管理员权限")
+    data = _model_bu_template_xlsx()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''%E9%83%A8%E7%95%AA%E5%AF%B9%E7%85%A7%E5%AF%BC%E5%85%A5%E6%A8%A1%E6%9D%BF.xlsx"
+        },
+    )
 
 
 @app.get("/api/admin/model-bu")
@@ -2994,7 +3076,9 @@ def add_oqc_model_section(
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    ensure_department(db, body.section)
     _commit_code_table_result(wid, item, result, current_user, db)
+    db.commit()
     return result
 
 
@@ -3013,7 +3097,9 @@ def put_oqc_model_section(
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    ensure_department(db, body.section)
     _commit_code_table_result(wid, item, result, current_user, db)
+    db.commit()
     return result
 
 
@@ -3049,7 +3135,16 @@ def rename_oqc_classroom_group(
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+    sync_info = sync_classroom_rename(
+        db,
+        body.old_section,
+        body.section,
+        exclude_wid=wid,
+        sync_code_tables=True,
+    )
     _commit_code_table_result(wid, item, result, current_user, db)
+    db.commit()
+    result = {**result, "department_sync": sync_info}
     return result
 
 

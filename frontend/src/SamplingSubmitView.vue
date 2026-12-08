@@ -34,6 +34,17 @@
       </div>
       <div class="smp-seg">
         <button
+          v-for="opt in buOptions"
+          :key="opt.key"
+          type="button"
+          :class="{ active: filters.bu === opt.key }"
+          @click="filters.bu = opt.key"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+      <div class="smp-seg">
+        <button
           v-for="opt in statusOptions"
           :key="opt.key"
           type="button"
@@ -314,13 +325,17 @@ const error = ref("");
 const notice = ref("");
 const entries = ref([]);
 const options = ref({});
-const filters = ref({ partNo: "", model: "", dept: "", from: "", to: "", mine: false });
+const filters = ref({ partNo: "", model: "", bu: "", dept: "", from: "", to: "", mine: false });
 const status = ref("all");
 const preset = ref("");
 const modal = ref({ open: false, id: "", error: "", version: null });
 const form = ref(blankForm());
 const workOrderInput = ref(null);
 
+const buOptions = computed(() => [
+  { key: "", label: "全部事业部" },
+  ...(options.value.事业部 || []).map((name) => ({ key: name, label: name })),
+]);
 const statusOptions = [
   { key: "all", label: "全部" },
   { key: "todo", label: "待抽检" },
@@ -435,6 +450,7 @@ const filtered = computed(() =>
     return (
       matchKeyword(filters.value.partNo, e.部番) &&
       matchKeyword(filters.value.model, e.机种) &&
+      matchKeyword(filters.value.bu, e.事业部) &&
       matchKeyword(filters.value.dept, e.送检单位)
     );
   }),
@@ -672,7 +688,7 @@ function closeModal() {
 }
 
 function resetFilters() {
-  filters.value = { partNo: "", model: "", dept: "", from: "", to: "", mine: false };
+  filters.value = { partNo: "", model: "", bu: "", dept: "", from: "", to: "", mine: false };
   status.value = "all";
   preset.value = "";
 }

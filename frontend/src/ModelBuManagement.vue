@@ -20,6 +20,9 @@
             class="file-input"
             @change="onImportFile"
           />
+          <button class="btn-secondary" :disabled="exportingTemplate" @click="exportTemplate">
+            {{ exportingTemplate ? "导出中…" : "导出模板" }}
+          </button>
           <button class="btn-secondary" :disabled="importing" @click="pickImportFile">
             {{ importing ? "导入中…" : "导入对照表" }}
           </button>
@@ -98,7 +101,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { authFetch } from "./api.js";
+import { authDownload, authFetch } from "./api.js";
 
 const props = defineProps({
   workbookId: { type: String, default: "" },
@@ -111,6 +114,7 @@ const apiBase = computed(() =>
 const loading = ref(true);
 const saving = ref(false);
 const importing = ref(false);
+const exportingTemplate = ref(false);
 const error = ref("");
 const notice = ref("");
 const q = ref("");
@@ -221,6 +225,19 @@ async function remove(row) {
 
 function pickImportFile() {
   fileInput.value?.click?.();
+}
+
+async function exportTemplate() {
+  exportingTemplate.value = true;
+  error.value = "";
+  try {
+    await authDownload(`${apiBase.value}/template`, "部番对照导入模板.xlsx");
+    flash("已下载导入模板，填好「部番 / 事业部」后可直接导入");
+  } catch (err) {
+    error.value = err.message;
+  } finally {
+    exportingTemplate.value = false;
+  }
 }
 
 async function onImportFile(ev) {
