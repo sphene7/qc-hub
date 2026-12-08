@@ -334,7 +334,9 @@ const workOrderInput = ref(null);
 
 const buOptions = computed(() => [
   { key: "", label: "全部事业部" },
-  ...(options.value.事业部 || []).map((name) => ({ key: name, label: name })),
+  ...(options.value.事业部 || [])
+    .filter((name) => name !== "红外")
+    .map((name) => ({ key: name, label: name })),
 ]);
 const statusOptions = [
   { key: "all", label: "全部" },
