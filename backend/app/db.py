@@ -176,6 +176,29 @@ def _migrate_schema(engine):
             conn.commit()
             print("Added sampling_submissions.work_order column.")
 
+        result = conn.execute(text("SHOW COLUMNS FROM sampling_submissions LIKE 'source'"))
+        if not result.fetchone():
+            conn.execute(
+                text(
+                    "ALTER TABLE sampling_submissions ADD COLUMN source VARCHAR(20) NULL, "
+                    "ADD INDEX ix_sampling_submissions_source (source)"
+                )
+            )
+            conn.execute(
+                text(
+                    "UPDATE sampling_submissions SET source = '内部' "
+                    "WHERE source IS NULL OR source = ''"
+                )
+            )
+            conn.commit()
+            print("Added sampling_submissions.source column.")
+
+        result = conn.execute(text("SHOW COLUMNS FROM sampling_submissions LIKE 'supplier'"))
+        if not result.fetchone():
+            conn.execute(text("ALTER TABLE sampling_submissions ADD COLUMN supplier VARCHAR(100) NULL"))
+            conn.commit()
+            print("Added sampling_submissions.supplier column.")
+
         result = conn.execute(text("SHOW COLUMNS FROM departments LIKE 'parent_id'"))
         if not result.fetchone():
             conn.execute(text("ALTER TABLE departments ADD COLUMN parent_id INT NULL, ADD INDEX ix_departments_parent_id (parent_id)"))

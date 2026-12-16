@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS `sampling_submissions` (
   `series` varchar(50) DEFAULT NULL COMMENT '系列',
   `department` varchar(100) DEFAULT NULL COMMENT '送检单位/课室',
   `submit_type` varchar(50) DEFAULT NULL COMMENT '送检类型',
+  `source` varchar(20) DEFAULT NULL COMMENT '来源：内部/外协',
+  `supplier` varchar(100) DEFAULT NULL COMMENT '供应商（外协）',
   `qty` int DEFAULT NULL COMMENT '送检数量',
   `batch_seq` int DEFAULT NULL COMMENT '同批送检次数',
   `urgent` varchar(10) DEFAULT NULL,

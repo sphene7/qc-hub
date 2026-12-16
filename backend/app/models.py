@@ -131,6 +131,8 @@ class SamplingSubmission(Base):
     department = Column(String(100), nullable=True, index=True)
     business_unit = Column(String(50), nullable=True, index=True)  # 事业部（部番对照）
     submit_type = Column(String(50), nullable=True)  # 送检类型：正常送检 / 返工送检 …
+    source = Column(String(20), nullable=True, index=True)  # 来源：内部 / 外协
+    supplier = Column(String(100), nullable=True)  # 供应商（外协必填）
     qty = Column(Integer, nullable=True)
     batch_seq = Column(Integer, nullable=True)
     urgent = Column(String(10), nullable=True)

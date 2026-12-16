@@ -696,12 +696,13 @@ function submissionOptionLabel(s) {
   const day = String(s.送检日期 || s.日期 || "").replace("T", " ").slice(0, 16);
   const part = s.部番 || s.机种 || "-";
   const type = s.送检类型 || "-";
-  const dept = s.送检单位 || "-";
+  const source = String(s.来源 || "").trim() === "外协" ? "外协" : "内部";
+  const party = source === "外协" ? (s.供应商 || "外协") : (s.送检单位 || "-");
   const batch = s.同批送检次数 != null && s.同批送检次数 !== "" ? `同批${s.同批送检次数}` : "";
   const qty = s.送检数量 != null && s.送检数量 !== "" ? `数量${s.送检数量}` : "数量-";
   const inspected = (s.抽检 || []).length;
   const tail = inspected ? `已抽检${inspected}人` : "待抽检";
-  return [s.送检单号, day, part, type, dept, batch, qty, tail].filter(Boolean).join(" · ");
+  return [s.送检单号, day, part, type, source, party, batch, qty, tail].filter(Boolean).join(" · ");
 }
 
 function emptyBlock() {

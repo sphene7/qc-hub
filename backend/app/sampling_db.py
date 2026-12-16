@@ -147,6 +147,32 @@ SUBMIT_TYPE_OPTIONS = (
     "复检",
 )
 
+# 送检来源：内部课室 vs 外协供应商（与送检类型独立）
+SOURCE_INTERNAL = "内部"
+SOURCE_OUTSOURCE = "外协"
+SOURCE_OPTIONS = (SOURCE_INTERNAL, SOURCE_OUTSOURCE)
+
+
+def _normalize_source(value: Any) -> str:
+    text = _text(value)
+    if text in SOURCE_OPTIONS:
+        return text
+    return SOURCE_INTERNAL
+
+
+def _resolve_source_fields(payload: dict[str, Any], dept: str = "") -> tuple[str, str, str]:
+    """返回 (来源, 送检单位, 供应商)；外协必填供应商，内部沿用送检单位。"""
+    source = _normalize_source(payload.get("来源"))
+    if source == SOURCE_OUTSOURCE:
+        supplier = _text(payload.get("供应商"))
+        if not supplier:
+            raise ValueError("外协送检请填写供应商")
+        # 外协不强制课室权限覆盖送检单位
+        department = _text(payload.get("送检单位"))
+        return source, department, supplier
+    department = dept or _text(payload.get("送检单位"))
+    return source, department, ""
+
 
 def _num(value: Any) -> float | None:
     if value is None or value == "":
@@ -329,10 +355,12 @@ def _submission_dict(s: SamplingSubmission) -> dict[str, Any]:
         "送检日期": day,
         "月份": s.month_label or _month_label(s.submit_date),
         "送检类型": s.submit_type or "",
+        "来源": _normalize_source(s.source),
         "部番": s.part_no or s.model or "",
         "机种": s.model or "",
         "系列": s.series or "",
         "送检单位": s.department or "",
+        "供应商": s.supplier or "",
         "事业部": s.business_unit or "",
         "送检数量": s.qty,
         "检验数量": _inspect_qty(inspections),
@@ -465,6 +493,7 @@ def options(item: dict[str, Any], db: Session) -> dict[str, Any]:
     confirmers_used = _distinct(SamplingSubmission.confirmer)
     room_owners_used = _distinct(SamplingSubmission.room_owner)
     types_from_history = _distinct(SamplingSubmission.submit_type)
+    suppliers_from_history = _distinct(SamplingSubmission.supplier)
     inspectors = [
         row[0]
         for row in (
@@ -620,6 +649,8 @@ def options(item: dict[str, Any], db: Session) -> dict[str, Any]:
         "送检单位": uniq(departments_used + departments + sections_from_code),
         "事业部": uniq(units_used + bu_from_map),
         "送检类型": uniq(list(SUBMIT_TYPE_OPTIONS) + types_from_history),
+        "来源": list(SOURCE_OPTIONS),
+        "供应商": uniq(suppliers_from_history),
         "检验员": roster_inspectors or uniq(history_inspectors),
         "送检员": roster_submitters or uniq(submitters_used),
         "不良位置": uniq(
@@ -698,7 +729,7 @@ def create_submission(wid, item, payload, user_id, db, user_label: str = "", dep
     if not submitter:
         raise ValueError("请填写送检员")
 
-    department = dept or _text(payload.get("送检单位"))
+    source, department, supplier = _resolve_source_fields(payload, dept=dept)
     batch_seq = _int(payload.get("同批送检次数"))
     if batch_seq is None:
         batch_seq = _next_batch_seq(db, project.id, part_no, day)
@@ -713,6 +744,8 @@ def create_submission(wid, item, payload, user_id, db, user_label: str = "", dep
         department=department,
         business_unit=_text(payload.get("事业部")) or resolve_business_unit(db, part_no),
         submit_type=_text(payload.get("送检类型")) or "正常送检",
+        source=source,
+        supplier=supplier,
         qty=qty,
         batch_seq=batch_seq,
         urgent=urgent,
@@ -773,7 +806,10 @@ def update_submission(wid, item, sid, payload, user_id, db, user_label: str = ""
     record.part_no = part_no
     record.model = model
     record.series = _text(payload.get("系列")) or model
-    record.department = dept or _text(payload.get("送检单位"))
+    source, department, supplier = _resolve_source_fields(payload, dept=dept)
+    record.source = source
+    record.department = department
+    record.supplier = supplier
     perms_bu = _text(payload.get("事业部"))
     if perms_bu:
         record.business_unit = perms_bu

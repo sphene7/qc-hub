@@ -29,8 +29,22 @@
     <div class="smp-filters card">
       <div class="smp-search"><input v-model="filters.partNo" placeholder="部番" /></div>
       <div class="smp-search"><input v-model="filters.model" placeholder="机种" /></div>
-      <div class="smp-search">
-        <ComboField v-model="filters.dept" :options="options.送检单位 || []" placeholder="送检单位" />
+      <div class="smp-seg">
+        <button
+          v-for="opt in sourceFilterOptions"
+          :key="opt.key"
+          type="button"
+          :class="{ active: filters.source === opt.key }"
+          @click="filters.source = opt.key"
+        >
+          {{ opt.label }}
+        </button>
+      </div>
+      <div v-if="filters.source !== '外协'" class="smp-search">
+        <ComboField v-model="filters.dept" :options="options.送检单位 || []" placeholder="送检部门" />
+      </div>
+      <div v-if="filters.source !== '内部'" class="smp-search">
+        <ComboField v-model="filters.supplier" :options="options.供应商 || []" placeholder="供应商" />
       </div>
       <div class="smp-seg">
         <button
@@ -91,9 +105,10 @@
               <th>送检日期</th>
               <th>部番</th>
               <th>送检类型</th>
+              <th>来源</th>
               <th>机种</th>
               <th>事业部</th>
-              <th>送检单位</th>
+              <th>送检部门/供应商</th>
               <th class="num">送检数量</th>
               <th class="num">检验数量</th>
               <th class="num">同批次数</th>
@@ -107,9 +122,9 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading"><td colspan="20"><div class="smp-empty">加载中…</div></td></tr>
+            <tr v-if="loading"><td colspan="21"><div class="smp-empty">加载中…</div></td></tr>
             <tr v-else-if="!filtered.length">
-              <td colspan="20">
+              <td colspan="21">
                 <div class="smp-empty">
                   <span class="smp-empty-icon">📋</span>
                   没有符合条件的送检单
@@ -139,9 +154,14 @@
                 <td>{{ e.送检日期 || e.日期 }}</td>
                 <td class="mono">{{ e.部番 || e.机种 || "-" }}</td>
                 <td>{{ e.送检类型 || "-" }}</td>
+                <td>
+                  <span class="smp-badge" :class="sourceOf(e) === '外协' ? 'smp-badge-warn' : 'smp-badge-muted'">
+                    {{ sourceOf(e) }}
+                  </span>
+                </td>
                 <td>{{ e.机种 || "-" }}</td>
                 <td><span v-if="e.事业部" class="bu-tag">{{ e.事业部 }}</span><span v-else>-</span></td>
-                <td>{{ e.送检单位 || "-" }}</td>
+                <td>{{ partyLabel(e) }}</td>
                 <td class="num">{{ e.送检数量 ?? "-" }}</td>
                 <td class="num">{{ e.检验数量 ?? "-" }}</td>
                 <td class="num">{{ e.同批送检次数 ?? "-" }}</td>
@@ -200,6 +220,18 @@
                 <ComboField v-model="form.送检类型" :options="options.送检类型 || []" placeholder="选择或输入" />
               </label>
               <label class="smp-field">
+                <span>来源<span class="smp-required">*</span></span>
+                <select
+                  v-model="form.来源"
+                  :disabled="Boolean(dept)"
+                  :title="dept ? '本课室权限仅可登记内部送检' : ''"
+                  @change="onSourceChange"
+                >
+                  <option value="内部">内部</option>
+                  <option value="外协">外协</option>
+                </select>
+              </label>
+              <label class="smp-field">
                 <span>部番<span class="smp-required">*</span></span>
                 <ComboField
                   v-model="form.部番"
@@ -217,13 +249,21 @@
                 <span>事业部</span>
                 <input v-model="form.事业部" placeholder="按部番自动匹配" />
               </label>
-              <label class="smp-field">
-                <span>送检单位</span>
+              <label v-if="form.来源 !== '外协'" class="smp-field">
+                <span>送检部门</span>
                 <input
                   v-model="form.送检单位"
                   :readonly="Boolean(dept)"
                   :class="{ locked: Boolean(dept) }"
                   placeholder="按部番自动带出，可改"
+                />
+              </label>
+              <label v-else class="smp-field">
+                <span>供应商<span class="smp-required">*</span></span>
+                <ComboField
+                  v-model="form.供应商"
+                  :options="options.供应商 || []"
+                  placeholder="填写外协供应商"
                 />
               </label>
               <label class="smp-field">
@@ -325,7 +365,17 @@ const error = ref("");
 const notice = ref("");
 const entries = ref([]);
 const options = ref({});
-const filters = ref({ partNo: "", model: "", bu: "", dept: "", from: "", to: "", mine: false });
+const filters = ref({
+  partNo: "",
+  model: "",
+  bu: "",
+  dept: "",
+  supplier: "",
+  source: "",
+  from: "",
+  to: "",
+  mine: false,
+});
 const status = ref("all");
 const preset = ref("");
 const modal = ref({ open: false, id: "", error: "", version: null });
@@ -338,6 +388,11 @@ const buOptions = computed(() => [
     .filter((name) => name !== "红外")
     .map((name) => ({ key: name, label: name })),
 ]);
+const sourceFilterOptions = [
+  { key: "", label: "全部来源" },
+  { key: "内部", label: "内部" },
+  { key: "外协", label: "外协" },
+];
 const statusOptions = [
   { key: "all", label: "全部" },
   { key: "todo", label: "待抽检" },
@@ -355,6 +410,18 @@ const exporting = ref(false);
 
 const statusOf = submissionStatus;
 const lookups = computed(() => options.value.lookups || {});
+
+function sourceOf(entry) {
+  const raw = String(entry?.来源 || "").trim();
+  return raw === "外协" ? "外协" : "内部";
+}
+
+function partyLabel(entry) {
+  if (sourceOf(entry) === "外协") {
+    return entry?.供应商 || "-";
+  }
+  return entry?.送检单位 || "-";
+}
 
 function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -399,23 +466,27 @@ function exportFiltered() {
   exporting.value = true;
   try {
     const headers = [
-      "送检单号", "工单号", "送检日期", "送检时间", "送检类型", "部番", "机种", "事业部", "送检单位",
+      "送检单号", "工单号", "送检日期", "送检时间", "送检类型", "来源", "部番", "机种", "事业部",
+      "送检部门", "供应商",
       "送检数量", "检验数量", "同批送检次数", "是否紧急出货", "确认者", "课室负责人", "送检员",
       "层别备注", "抽检人数", "异常", "状态", "完成日期", "完成时间", "登记人",
     ];
     const data = rows.map((e) => {
       const submit = splitDateTime(e.送检日期 || e.日期);
       const done = splitDateTime(e.完成日期);
+      const src = sourceOf(e);
       return [
         e.送检单号,
         e.工单号 || "",
         submit.date,
         submit.time,
         e.送检类型,
+        src,
         e.部番,
         e.机种,
         e.事业部,
-        e.送检单位,
+        src === "内部" ? (e.送检单位 || "") : "",
+        src === "外协" ? (e.供应商 || "") : "",
         e.送检数量,
         e.检验数量 ?? "",
         e.同批送检次数,
@@ -449,12 +520,18 @@ const filtered = computed(() =>
     if (status.value === "todo" && inspected) return false;
     if (status.value === "ng" && !bad) return false;
     if (status.value === "ok" && (!inspected || bad)) return false;
-    return (
-      matchKeyword(filters.value.partNo, e.部番) &&
-      matchKeyword(filters.value.model, e.机种) &&
-      matchKeyword(filters.value.bu, e.事业部) &&
-      matchKeyword(filters.value.dept, e.送检单位)
-    );
+    const src = sourceOf(e);
+    if (filters.value.source && src !== filters.value.source) return false;
+    if (!matchKeyword(filters.value.partNo, e.部番)) return false;
+    if (!matchKeyword(filters.value.model, e.机种)) return false;
+    if (!matchKeyword(filters.value.bu, e.事业部)) return false;
+    if (filters.value.source !== "外协" && !matchKeyword(filters.value.dept, e.送检单位)) {
+      return false;
+    }
+    if (filters.value.source !== "内部" && !matchKeyword(filters.value.supplier, e.供应商)) {
+      return false;
+    }
+    return true;
   }),
 );
 const page = ref(1);
@@ -511,10 +588,12 @@ function blankForm() {
     工单号: "",
     日期: nowLocalStr(),
     送检类型: "",
+    来源: "内部",
     部番: "",
     机种: "",
     事业部: "",
     送检单位: lastDept(),
+    供应商: "",
     送检数量: "",
     同批送检次数: "",
     是否紧急出货: "",
@@ -523,6 +602,18 @@ function blankForm() {
     课室负责人: "",
     送检员: "",
   };
+}
+
+function onSourceChange() {
+  if (form.value.来源 === "外协") {
+    form.value.送检单位 = "";
+    form.value.课室负责人 = "";
+  } else {
+    form.value.供应商 = "";
+    if (props.dept) form.value.送检单位 = props.dept;
+    else if (!form.value.送检单位) form.value.送检单位 = lastDept();
+    applyLookupsFromModel();
+  }
 }
 
 async function focusWorkOrder() {
@@ -593,7 +684,7 @@ function applyLookupsFromModel() {
     sectionMap[model] ||
     Object.entries(sectionMap).find(([k]) => part.startsWith(k) || model.startsWith(k))?.[1] ||
     "";
-  if (section && !props.dept) {
+  if (section && !props.dept && form.value.来源 !== "外协") {
     form.value.送检单位 = section;
   }
 
@@ -665,7 +756,10 @@ async function load(silent = false) {
 
 function openNew() {
   form.value = blankForm();
-  if (props.dept) form.value.送检单位 = props.dept;
+  if (props.dept) {
+    form.value.来源 = "内部";
+    form.value.送检单位 = props.dept;
+  }
   modal.value = { open: true, id: "", error: "", version: null };
   refreshBatchSeq();
   focusWorkOrder();
@@ -677,6 +771,7 @@ function openEdit(entry) {
   for (const key of Object.keys(next)) {
     if (entry[key] !== undefined && entry[key] !== null) next[key] = entry[key];
   }
+  next.来源 = sourceOf(entry);
   if (entry.送检日期 && !next.日期) next.日期 = entry.送检日期;
   if (typeof next.日期 === "string" && next.日期.includes(" ")) {
     next.日期 = next.日期.replace(" ", "T");
@@ -690,7 +785,17 @@ function closeModal() {
 }
 
 function resetFilters() {
-  filters.value = { partNo: "", model: "", bu: "", dept: "", from: "", to: "", mine: false };
+  filters.value = {
+    partNo: "",
+    model: "",
+    bu: "",
+    dept: "",
+    supplier: "",
+    source: "",
+    from: "",
+    to: "",
+    mine: false,
+  };
   status.value = "all";
   preset.value = "";
 }
@@ -699,11 +804,21 @@ async function save() {
   saving.value = true;
   modal.value.error = "";
   try {
+    const source = String(form.value.来源 || "").trim() || "内部";
     const urgent = String(form.value.是否紧急出货 || "").trim();
     if (!urgent) throw new Error("请选择是否紧急出货");
     const submitter = String(form.value.送检员 || "").trim();
     if (!submitter) throw new Error("请填写送检员");
-    const payload = { ...form.value, 是否紧急出货: urgent, 送检员: submitter };
+    const supplier = String(form.value.供应商 || "").trim();
+    if (source === "外协" && !supplier) throw new Error("外协送检请填写供应商");
+    const payload = {
+      ...form.value,
+      来源: source,
+      是否紧急出货: urgent,
+      送检员: submitter,
+      供应商: source === "外协" ? supplier : "",
+      送检单位: source === "外协" ? "" : form.value.送检单位,
+    };
     if (modal.value.id && modal.value.version != null) {
       payload.expected_version = modal.value.version;
     }
@@ -711,7 +826,7 @@ async function save() {
       ? await updateSubmission(props.workbookId, modal.value.id, payload)
       : await createSubmission(props.workbookId, payload);
     await load(true);
-    rememberDept(form.value.送检单位);
+    if (source === "内部") rememberDept(form.value.送检单位);
     flash(`已保存 ${data.submission?.送检单号 || ""}`);
     closeModal();
   } catch (err) {
