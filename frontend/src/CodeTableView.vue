@@ -19,7 +19,7 @@
         <button type="button" :class="{ on: oqcPage === 2 }" @click="oqcPage = 2">第二页 · 机种送检科室</button>
         <button type="button" :class="{ on: oqcPage === 3 }" @click="oqcPage = 3">第三页 · 机种 · 负责人</button>
         <button type="button" :class="{ on: oqcPage === 4 }" @click="oqcPage = 4">第四页 · 课室负责人 · 课室</button>
-        <button type="button" :class="{ on: oqcPage === 5 }" @click="oqcPage = 5">第五页 · 部番对照</button>
+        <button type="button" :class="{ on: oqcPage === 5 }" @click="oqcPage = 5">第五页 · 部番·事业部对照表</button>
         <button type="button" :class="{ on: oqcPage === 6 }" @click="oqcPage = 6">第六页 · 检验员</button>
         <button type="button" :class="{ on: oqcPage === 7 }" @click="oqcPage = 7">第七页 · 送检员</button>
       </div>
@@ -329,7 +329,7 @@
       <section v-show="oqcPage === 5" class="oqc-section">
         <header class="oqc-section-head">
           <div>
-            <h3>部番对照 · 事业部</h3>
+            <h3>部番·事业部对照表</h3>
             <p class="section-desc">
               来自《OQC 表格对应表》：送检登记填「部番」时按这张表自动匹配「事业部」
              （先精确匹配部番，其次按「-」前的基型唯一匹配）。可先「导出模板」填写，再上传 xls/xlsx/csv 批量导入。

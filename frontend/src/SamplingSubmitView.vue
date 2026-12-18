@@ -108,7 +108,7 @@
               <th>来源</th>
               <th>机种</th>
               <th>事业部</th>
-              <th>送检部门/供应商</th>
+              <th>送检部门</th>
               <th class="num">送检数量</th>
               <th class="num">检验数量</th>
               <th class="num">同批次数</th>
