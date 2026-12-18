@@ -90,6 +90,7 @@ SYSTEM_NAME = os.getenv("SYSTEM_NAME") or (_file_cfg or {}).get("system_name") o
 SYSTEM_SUBTITLE = os.getenv("SYSTEM_SUBTITLE") or (_file_cfg or {}).get("system_subtitle") or "拖入业务表，自动拆公式、认列关系、生成统计页"
 
 # 可修改「送检日期」的账号（超级管理员始终允许）；逗号分隔，可用环境变量覆盖
+# 备注：账号名不区分大小写；修改环境变量后需重启后端生效
 SUBMIT_DATE_ADMIN_USERS = frozenset(
     name.strip().lower()
     for name in os.getenv("SUBMIT_DATE_ADMIN_USERS", "admin,hps_all,zhouxu").split(",")
