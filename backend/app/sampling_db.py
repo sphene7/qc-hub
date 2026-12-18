@@ -706,15 +706,17 @@ def _next_inspection_code(db: Session, sub_code: str) -> str:
     return f"{prefix}{max_seq + 1:02d}"
 
 
-def create_submission(wid, item, payload, user_id, db, user_label: str = "", dept: str = "") -> dict[str, Any]:
+def create_submission(wid, item, payload, user_id, db, user_label: str = "", dept: str = "",
+                      can_edit_date: bool = False) -> dict[str, Any]:
     project = _project(db, wid)
     if project is None:
         raise ValueError("项目不存在")
-    day = (
-        _datetime(payload.get("送检日期"))
-        or _datetime(payload.get("日期"))
-        or _now().replace(second=0, microsecond=0)
-    )
+    now = _now().replace(second=0, microsecond=0)
+    if can_edit_date:
+        day = _datetime(payload.get("送检日期")) or _datetime(payload.get("日期")) or now
+    else:
+        # 非管理员：送检日期一律取服务器当前时间，忽略前端传值
+        day = now
     part_no = _text(payload.get("部番")) or _text(payload.get("机种"))
     if not part_no:
         raise ValueError("请填写部番")
@@ -780,7 +782,8 @@ def _get_submission(db: Session, project: Project, sid: str) -> SamplingSubmissi
 
 
 def update_submission(wid, item, sid, payload, user_id, db, user_label: str = "", dept: str = "",
-                      expected_version: int | None = None) -> dict[str, Any]:
+                      expected_version: int | None = None,
+                      can_edit_date: bool = False) -> dict[str, Any]:
     project = _project(db, wid)
     if project is None:
         raise ValueError("项目不存在")
@@ -790,11 +793,15 @@ def update_submission(wid, item, sid, payload, user_id, db, user_label: str = ""
     if expected_version is not None and int(expected_version) != int(record.version or 1):
         raise VersionConflict("这张送检单已被其他人修改，请刷新后再试")
 
-    day = (
-        _datetime(payload.get("送检日期"))
-        or _datetime(payload.get("日期"))
-        or record.submit_date
-    )
+    if can_edit_date:
+        day = (
+            _datetime(payload.get("送检日期"))
+            or _datetime(payload.get("日期"))
+            or record.submit_date
+        )
+    else:
+        # 非管理员：保持原送检日期，忽略前端传值
+        day = record.submit_date
     part_no = _text(payload.get("部番")) or _text(payload.get("机种")) or _text(record.part_no)
     if not part_no:
         raise ValueError("请填写部番")

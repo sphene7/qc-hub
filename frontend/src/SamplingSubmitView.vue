@@ -213,7 +213,14 @@
               </label>
               <label class="smp-field">
                 <span>送检日期</span>
-                <input v-model="form.日期" type="datetime-local" />
+                <input
+                  v-model="form.日期"
+                  type="datetime-local"
+                  :disabled="!canEditSubmitDate"
+                  :class="{ readonly: !canEditSubmitDate }"
+                  :title="canEditSubmitDate ? '' : '仅管理员可修改送检日期'"
+                />
+                <small v-if="!canEditSubmitDate" class="smp-field-hint">已锁定，仅管理员可修改</small>
               </label>
               <label class="smp-field">
                 <span>送检类型</span>
@@ -365,6 +372,7 @@ const error = ref("");
 const notice = ref("");
 const entries = ref([]);
 const options = ref({});
+const canEditSubmitDate = ref(false);
 const filters = ref({
   partNo: "",
   model: "",
@@ -747,6 +755,7 @@ async function load(silent = false) {
     const data = await loadSampling(props.workbookId);
     entries.value = data.entries || [];
     options.value = data.options || {};
+    canEditSubmitDate.value = Boolean(data.can_edit_submit_date);
   } catch (err) {
     error.value = err.message;
   } finally {

@@ -97,6 +97,7 @@ from .department_sync import (
 )
 from .config import (
     IS_PRODUCT,
+    SUBMIT_DATE_ADMIN_USERS,
     ALLOW_UPLOAD,
     ALLOW_REGISTER,
     ENABLE_AI,
@@ -2380,6 +2381,13 @@ def _sampling_dept(wid: str, current_user: User, db: Session) -> str:
     return str(perms.get("dept") or "").strip()
 
 
+def _can_edit_submit_date(current_user: User) -> bool:
+    """送检日期仅管理员可改：超级管理员 + 白名单账号。"""
+    if current_user.role == "super_admin":
+        return True
+    return str(current_user.username or "").strip().lower() in SUBMIT_DATE_ADMIN_USERS
+
+
 def _sampling_ctx(wid: str, current_user: User, db: Session, perm: str, message: str):
     if not check_project_permission(db, wid, current_user.id, perm):
         raise HTTPException(403, message)
@@ -2403,6 +2411,7 @@ def list_sampling_entries(
         "entries": sampling_db.load_tree(item, db, dept),
         "options": sampling_db.options(item, db),
         "dept": dept,
+        "can_edit_submit_date": _can_edit_submit_date(current_user),
     }
     release_db(db)
     return payload
@@ -2435,6 +2444,7 @@ def create_sampling_submission(
             wid, item, body, current_user.id, db,
             user_label=_user_label(current_user),
             dept=_sampling_dept(wid, current_user, db),
+            can_edit_date=_can_edit_submit_date(current_user),
         )
     except sampling_db.VersionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -2458,6 +2468,7 @@ def update_sampling_submission(
             wid, item, sid, body, current_user.id, db,
             dept=_sampling_dept(wid, current_user, db),
             expected_version=body.get("expected_version"),
+            can_edit_date=_can_edit_submit_date(current_user),
         )
     except sampling_db.VersionConflict as exc:
         raise HTTPException(409, str(exc)) from exc
