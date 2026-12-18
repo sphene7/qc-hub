@@ -99,7 +99,6 @@ from .department_sync import (
 )
 from .config import (
     IS_PRODUCT,
-    DEFAULT_PERMISSION_TEMPLATE_USER,
     SUBMIT_DATE_ADMIN_USERS,
     ALLOW_UPLOAD,
     ALLOW_REGISTER,
@@ -624,37 +623,6 @@ def _guard_target_user(current_user: User, target: User) -> None:
         raise HTTPException(403, "无权操作管理员账号")
 
 
-def _apply_default_membership(db: Session, new_user: User) -> int:
-    """新用户照抄模板账号（默认 zhouxu）的项目成员权限；返回授权的项目数。"""
-    template_name = (DEFAULT_PERMISSION_TEMPLATE_USER or "").strip()
-    if not template_name:
-        return 0
-    template = db.query(User).filter(User.username == template_name).first()
-    if not template or template.id == new_user.id:
-        return 0
-    existing = {
-        m.project_id
-        for m in db.query(ProjectMember).filter(ProjectMember.user_id == new_user.id).all()
-    }
-    count = 0
-    for m in db.query(ProjectMember).filter(ProjectMember.user_id == template.id).all():
-        if m.project_id in existing:
-            continue
-        db.add(
-            ProjectMember(
-                project_id=m.project_id,
-                user_id=new_user.id,
-                role=m.role,
-                role_id=m.role_id,
-                permissions=m.permissions,
-            )
-        )
-        count += 1
-    if count:
-        db.commit()
-    return count
-
-
 @app.get("/api/admin/users")
 def list_all_users(
     q: str | None = None,
@@ -841,10 +809,8 @@ def admin_create_user(
     if body.department_id:
         user.department_id = body.department_id
         db.commit()
-    granted = _apply_default_membership(db, user)
     return {
-        "message": "用户已创建，初始密码为 123456"
-        + (f"，已按「{DEFAULT_PERMISSION_TEMPLATE_USER}」同等权限授权 {granted} 个项目" if granted else ""),
+        "message": "用户已创建，初始密码为 123456",
         "user": {
             "id": user.id,
             "username": user.username,

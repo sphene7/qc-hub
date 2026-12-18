@@ -89,9 +89,6 @@ IS_PRODUCT = APP_MODE == "product"
 SYSTEM_NAME = os.getenv("SYSTEM_NAME") or (_file_cfg or {}).get("system_name") or "ExcelToWeb"
 SYSTEM_SUBTITLE = os.getenv("SYSTEM_SUBTITLE") or (_file_cfg or {}).get("system_subtitle") or "拖入业务表，自动拆公式、认列关系、生成统计页"
 
-# 新建用户时，自动照抄该账号的项目权限（角色/范围）；留空则不自动授权
-DEFAULT_PERMISSION_TEMPLATE_USER = os.getenv("DEFAULT_PERMISSION_TEMPLATE_USER", "zhouxu").strip()
-
 # 可修改「送检日期」的账号（超级管理员始终允许）；逗号分隔，可用环境变量覆盖
 # 备注：账号名不区分大小写；修改环境变量后需重启后端生效
 SUBMIT_DATE_ADMIN_USERS = frozenset(
