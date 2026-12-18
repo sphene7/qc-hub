@@ -57,6 +57,8 @@ from .semantics import (
 from .db import init_database, get_db, release_db
 from .auth import (
     PROJECT_PERMISSION_KEYS,
+    can_manage_users,
+    is_protected_account,
     authenticate_user,
     create_access_token,
     decode_access_token,
@@ -97,6 +99,7 @@ from .department_sync import (
 )
 from .config import (
     IS_PRODUCT,
+    DEFAULT_PERMISSION_TEMPLATE_USER,
     SUBMIT_DATE_ADMIN_USERS,
     ALLOW_UPLOAD,
     ALLOW_REGISTER,
@@ -514,6 +517,7 @@ def login(body: LoginBody, db: Session = Depends(get_db)):
             "email": user.email,
             "full_name": user.full_name,
             "role": user.role,
+            "can_manage_users": can_manage_users(user),
         }
     }
 
@@ -527,6 +531,7 @@ def get_me(current_user: User = Depends(get_current_user)):
         "email": current_user.email,
         "full_name": current_user.full_name,
         "role": current_user.role,
+        "can_manage_users": can_manage_users(current_user),
     }
 
 
@@ -566,7 +571,7 @@ def update_profile(
     current_user.email = email
     db.commit()
     db.refresh(current_user)
-    return {"message": "个人资料已更新", "user": {"id": current_user.id, "username": current_user.username, "email": current_user.email, "full_name": current_user.full_name, "role": current_user.role}}
+    return {"message": "个人资料已更新", "user": {"id": current_user.id, "username": current_user.username, "email": current_user.email, "full_name": current_user.full_name, "role": current_user.role, "can_manage_users": can_manage_users(current_user)}}
 
 
 @app.post("/api/auth/register")
@@ -607,6 +612,49 @@ def register(body: RegisterBody, db: Session = Depends(get_db)):
 
 # ==================== Admin Endpoints ====================
 
+def _require_user_admin(current_user: User) -> None:
+    """用户管理接口：超级管理员，或被授权的用户管理者。"""
+    if not can_manage_users(current_user):
+        raise HTTPException(403, "需要用户管理权限")
+
+
+def _guard_target_user(current_user: User, target: User) -> None:
+    """被授权的管理者不能操作超级管理员或其他管理者的账号。"""
+    if current_user.role != "super_admin" and is_protected_account(target):
+        raise HTTPException(403, "无权操作管理员账号")
+
+
+def _apply_default_membership(db: Session, new_user: User) -> int:
+    """新用户照抄模板账号（默认 zhouxu）的项目成员权限；返回授权的项目数。"""
+    template_name = (DEFAULT_PERMISSION_TEMPLATE_USER or "").strip()
+    if not template_name:
+        return 0
+    template = db.query(User).filter(User.username == template_name).first()
+    if not template or template.id == new_user.id:
+        return 0
+    existing = {
+        m.project_id
+        for m in db.query(ProjectMember).filter(ProjectMember.user_id == new_user.id).all()
+    }
+    count = 0
+    for m in db.query(ProjectMember).filter(ProjectMember.user_id == template.id).all():
+        if m.project_id in existing:
+            continue
+        db.add(
+            ProjectMember(
+                project_id=m.project_id,
+                user_id=new_user.id,
+                role=m.role,
+                role_id=m.role_id,
+                permissions=m.permissions,
+            )
+        )
+        count += 1
+    if count:
+        db.commit()
+    return count
+
+
 @app.get("/api/admin/users")
 def list_all_users(
     q: str | None = None,
@@ -617,8 +665,7 @@ def list_all_users(
     db: Session = Depends(get_db),
 ):
     """用户列表（搜索 + 部门筛选 + 分页）。"""
-    if current_user.role != 'super_admin':
-        raise HTTPException(403, "需要超级管理员权限")
+    _require_user_admin(current_user)
 
     query = db.query(User)
     keyword = (q or "").strip()
@@ -646,6 +693,7 @@ def list_all_users(
             "email": u.email,
             "full_name": u.full_name,
             "role": u.role,
+            "can_manage_users": bool(u.can_manage_users),
             "department_id": u.department_id,
             "department_name": dept_map.get(u.department_id),
             "created_at": u.created_at.isoformat(),
@@ -665,8 +713,7 @@ def batch_assign_department(
     db: Session = Depends(get_db),
 ):
     """批量调整用户部门（department_id 为空表示移出部门）。"""
-    if current_user.role != "super_admin":
-        raise HTTPException(403, "需要超级管理员权限")
+    _require_user_admin(current_user)
     if not body.user_ids:
         raise HTTPException(400, "请选择用户")
     dept = None
@@ -674,20 +721,19 @@ def batch_assign_department(
         dept = db.query(Department).filter(Department.id == body.department_id).first()
         if not dept:
             raise HTTPException(404, "部门不存在")
-    updated = (
-        db.query(User)
-        .filter(User.id.in_(body.user_ids))
-        .update({User.department_id: dept.id if dept else None}, synchronize_session=False)
-    )
+    targets = db.query(User).filter(User.id.in_(body.user_ids))
+    if current_user.role != "super_admin":
+        # 被授权的管理者不能改管理员账号
+        targets = targets.filter(User.role != "super_admin", User.can_manage_users.is_(False))
+    updated = targets.update({User.department_id: dept.id if dept else None}, synchronize_session=False)
     db.commit()
     return {"message": f"已更新 {updated} 名用户", "updated": updated}
 
 
 @app.delete("/api/admin/users/{user_id}")
 def delete_user(user_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Delete a user (super admin only)."""
-    if current_user.role != 'super_admin':
-        raise HTTPException(403, "需要超级管理员权限")
+    """Delete a user (super admin / delegated user manager)."""
+    _require_user_admin(current_user)
     
     # Cannot delete yourself
     if user_id == current_user.id:
@@ -696,6 +742,7 @@ def delete_user(user_id: int, current_user: User = Depends(get_current_user), db
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(404, "用户不存在")
+    _guard_target_user(current_user, user)
     
     # Cannot delete super admins
     if user.role == 'super_admin':
@@ -718,12 +765,12 @@ def admin_update_user(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Update a user's account fields (super admin only)."""
-    if current_user.role != "super_admin":
-        raise HTTPException(403, "需要超级管理员权限")
+    """Update a user's account fields (super admin / delegated user manager)."""
+    _require_user_admin(current_user)
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(404, "用户不存在")
+    _guard_target_user(current_user, user)
     if body.username is not None:
         username = body.username.strip()
         if not username:
@@ -753,11 +800,11 @@ def admin_reset_password(
     db: Session = Depends(get_db),
 ):
     """Reset a user's password without requiring the old password."""
-    if current_user.role != "super_admin":
-        raise HTTPException(403, "需要超级管理员权限")
+    _require_user_admin(current_user)
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(404, "用户不存在")
+    _guard_target_user(current_user, user)
     user.password_hash = hash_password("123456")
     db.commit()
     return {"message": "密码已重置为 123456"}
@@ -769,9 +816,8 @@ def admin_create_user(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Create user (super admin only)."""
-    if current_user.role != "super_admin":
-        raise HTTPException(403, "需要超级管理员权限")
+    """Create user (super admin / delegated user manager)."""
+    _require_user_admin(current_user)
 
     username = body.username.strip()
     if not username or len(username) > 50:
@@ -795,8 +841,10 @@ def admin_create_user(
     if body.department_id:
         user.department_id = body.department_id
         db.commit()
+    granted = _apply_default_membership(db, user)
     return {
-        "message": "用户已创建，初始密码为 123456",
+        "message": "用户已创建，初始密码为 123456"
+        + (f"，已按「{DEFAULT_PERMISSION_TEMPLATE_USER}」同等权限授权 {granted} 个项目" if granted else ""),
         "user": {
             "id": user.id,
             "username": user.username,
@@ -938,9 +986,8 @@ def _ensure_departments_seeded(db: Session) -> None:
 
 @app.get("/api/admin/departments")
 def list_departments(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """部门列表（扁平 + parent_id，前端自行组树）。"""
-    if current_user.role != "super_admin":
-        raise HTTPException(403, "需要超级管理员权限")
+    """部门列表（扁平 + parent_id，前端自行组树）。只读，用户管理者也需要它来分配部门。"""
+    _require_user_admin(current_user)
     _ensure_departments_seeded(db)
     departments = db.query(Department).order_by(Department.sort_order, Department.name).all()
     counts: dict[int, int] = {}

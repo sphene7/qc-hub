@@ -28,7 +28,11 @@
         <span class="user-info">{{ currentUser?.full_name || currentUser?.username }}</span>
         <button class="ghost-btn" @click="profileOpen = true">个人资料</button>
         <button class="ghost-btn" @click="changePasswordOpen = true">修改密码</button>
-        <button v-if="currentUser?.role === 'super_admin'" class="ghost-btn" @click="goAdmin">管理</button>
+        <button
+          v-if="currentUser?.role === 'super_admin' || currentUser?.can_manage_users"
+          class="ghost-btn"
+          @click="goAdmin"
+        >管理</button>
         <button class="ghost-btn" @click="handleLogout">登出</button>
       </div>
     </header>
@@ -369,6 +373,7 @@
     <!-- Admin: users + interface settings (super admin only) -->
     <AdminView
       v-else-if="view === 'admin'"
+      :is-super-admin="currentUser?.role === 'super_admin'"
       @close="goHome"
       @settings-updated="onAdminSettingsUpdated"
     />

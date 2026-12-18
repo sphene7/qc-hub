@@ -52,7 +52,12 @@ import RoleManagement from "./RoleManagement.vue";
 
 defineEmits(["close", "settings-updated"]);
 
-const tabs = [
+const props = defineProps({
+  // 被单独授权的「用户管理者」只能看到用户管理；其余页签仅超级管理员可见
+  isSuperAdmin: { type: Boolean, default: false },
+});
+
+const allTabs = [
   { key: "users", label: "用户管理", desc: "维护账号、部门归属与登录状态", icon: "&#128100;" },
   { key: "departments", label: "部门/课室", desc: "组织与送检范围；改名会同步类别管理课室与送检单", icon: "&#127970;" },
   { key: "roles", label: "角色管理", desc: "定义角色与权限点，一次配置多处复用", icon: "&#128273;" },
@@ -60,8 +65,9 @@ const tabs = [
   { key: "interface", label: "界面管理", desc: "控制列表展示与导航顺序", icon: "&#9881;" },
 ];
 
+const tabs = computed(() => (props.isSuperAdmin ? allTabs : allTabs.filter((t) => t.key === "users")));
 const tab = ref("users");
-const current = computed(() => tabs.find((t) => t.key === tab.value) || tabs[0]);
+const current = computed(() => tabs.value.find((t) => t.key === tab.value) || tabs.value[0]);
 </script>
 
 <style scoped>

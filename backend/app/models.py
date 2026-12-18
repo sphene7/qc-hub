@@ -19,6 +19,8 @@ class User(Base):
     email = Column(String(100), unique=True, nullable=True)
     full_name = Column(String(100), nullable=True)
     role = Column(String(20), default='user', nullable=False)  # 'super_admin', 'user'
+    # 用户管理授权：普通用户也可进入「管理 → 用户管理」（不含角色/权限/部门/界面管理）
+    can_manage_users = Column(Boolean, nullable=False, default=False, server_default='0')
     department_id = Column(Integer, ForeignKey('departments.id'), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

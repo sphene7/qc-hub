@@ -205,6 +205,12 @@ def _migrate_schema(engine):
             conn.commit()
             print("Added departments.parent_id column.")
 
+        result = conn.execute(text("SHOW COLUMNS FROM users LIKE 'can_manage_users'"))
+        if not result.fetchone():
+            conn.execute(text("ALTER TABLE users ADD COLUMN can_manage_users TINYINT(1) NOT NULL DEFAULT 0"))
+            conn.commit()
+            print("Added users.can_manage_users column.")
+
         result = conn.execute(text("SHOW COLUMNS FROM users LIKE 'department_id'"))
         if not result.fetchone():
             conn.execute(text("ALTER TABLE users ADD COLUMN department_id INT NULL, ADD INDEX ix_users_department_id (department_id)"))

@@ -62,6 +62,16 @@ def get_user_by_id(db: Session, user_id: int) -> Optional[User]:
     return db.query(User).filter(User.id == user_id).first()
 
 
+def can_manage_users(user: User) -> bool:
+    """可进入用户管理：超级管理员，或被单独授权的账号。"""
+    return user.role == "super_admin" or bool(getattr(user, "can_manage_users", False))
+
+
+def is_protected_account(user: User) -> bool:
+    """被授权的用户管理者不能动的账号：超级管理员与其他用户管理者。"""
+    return user.role == "super_admin" or bool(getattr(user, "can_manage_users", False))
+
+
 def create_user(db: Session, username: str, password: str, email: str = None, 
                 full_name: str = None, role: str = 'user') -> User:
     """Create a new user."""
