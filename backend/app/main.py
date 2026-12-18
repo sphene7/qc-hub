@@ -3714,7 +3714,8 @@ def _export_workbook(
     )
 
 
-if DIST.exists():
+# 仅当前端已构建（含 index.html 与 assets）才托管静态页；本地开发走 vite，不需要 dist
+if (DIST / "assets").is_dir() and (DIST / "index.html").is_file():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
     @app.get("/")
