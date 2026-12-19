@@ -43,9 +43,6 @@
       <div v-if="filters.source !== '外协'" class="smp-search">
         <ComboField v-model="filters.dept" :options="options.送检单位 || []" placeholder="送检部门" />
       </div>
-      <div v-if="filters.source !== '内部'" class="smp-search">
-        <ComboField v-model="filters.supplier" :options="options.供应商 || []" placeholder="供应商" />
-      </div>
       <div class="smp-seg">
         <button
           v-for="opt in buOptions"
@@ -105,7 +102,6 @@
               <th>送检日期</th>
               <th>部番</th>
               <th>送检类型</th>
-              <th>来源</th>
               <th>机种</th>
               <th>事业部</th>
               <th>送检部门</th>
@@ -122,9 +118,9 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading"><td colspan="21"><div class="smp-empty">加载中…</div></td></tr>
+            <tr v-if="loading"><td colspan="20"><div class="smp-empty">加载中…</div></td></tr>
             <tr v-else-if="!filtered.length">
-              <td colspan="21">
+              <td colspan="20">
                 <div class="smp-empty">
                   <span class="smp-empty-icon">📋</span>
                   没有符合条件的送检单
@@ -154,11 +150,6 @@
                 <td>{{ e.送检日期 || e.日期 }}</td>
                 <td class="mono">{{ e.部番 || e.机种 || "-" }}</td>
                 <td>{{ e.送检类型 || "-" }}</td>
-                <td>
-                  <span class="smp-badge" :class="sourceOf(e) === '外协' ? 'smp-badge-warn' : 'smp-badge-muted'">
-                    {{ sourceOf(e) }}
-                  </span>
-                </td>
                 <td>{{ e.机种 || "-" }}</td>
                 <td><span v-if="e.事业部" class="bu-tag">{{ e.事业部 }}</span><span v-else>-</span></td>
                 <td>{{ partyLabel(e) }}</td>
@@ -534,9 +525,6 @@ const filtered = computed(() =>
     if (!matchKeyword(filters.value.model, e.机种)) return false;
     if (!matchKeyword(filters.value.bu, e.事业部)) return false;
     if (filters.value.source !== "外协" && !matchKeyword(filters.value.dept, e.送检单位)) {
-      return false;
-    }
-    if (filters.value.source !== "内部" && !matchKeyword(filters.value.supplier, e.供应商)) {
       return false;
     }
     return true;
